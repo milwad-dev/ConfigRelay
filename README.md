@@ -64,7 +64,7 @@ For a stability check, select **Reliability** under **Rank by** in the GUI, or u
 ./configrelay check -transport tcp -reliability -timeout 30s
 ```
 
-Both `check` and `serve` accept `-transport tcp`, `xhttp`, `ws` or `grpc`. Omit the filter to test all supported links. Reliability mode splits the per-link timeout across three probes. The middle probe uses `https://www.gstatic.com/generate_204`. Links must pass at least twice. Three successes rank above two, then lower mean latency wins. The default remains a single probe. Results describe the current run only.
+Both `check` and `serve` accept `-transport tcp`, `xhttp`, `ws`, `httpupgrade` or `grpc`. Omit the filter to test all supported links. Reliability mode splits the per-link timeout across three probes. The middle probe uses `https://www.gstatic.com/generate_204`. Links must pass at least twice. Three successes rank above two, then lower mean latency wins. The default remains a single probe. Results describe the current run only.
 
 ### What a passing check means
 
@@ -85,15 +85,18 @@ ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.g
 | TCP HTTP header | `headerType=http` with a single `host` and optional `path` (default `/`). Can be combined with Xray VLESS encryption. The header host does not replace the proxy address. |
 | XHTTP | `type=xhttp` or `splithttp` with TLS or REALITY. Supports `mode=auto` (default), `packet-up`, `stream-up` and `stream-one`, plus native VLESS encryption. The optional JSON `extra` accepts only `mode` and an `xPaddingBytes` range such as `100-1000` (1–4096 bytes). |
 | WebSocket | `type=ws&security=tls`, optional `host` and `path`. |
+| HTTPUpgrade | `type=httpupgrade&security=tls`, optional `host` and `path`. |
 | gRPC | `type=grpc` with TLS or REALITY, optional `serviceName`, `authority` and `mode=gun` or `multi`. |
 | REALITY | `security=reality` requires `sni` and `pbk`. Accepts `fp`, `sid` and `spx`. |
 | Vision | `flow=xtls-rprx-vision` on TCP with TLS or REALITY. |
 
-Keep the original encryption and header settings when pasting links. ConfigRelay repairs copied Markdown links starting with `vless\://`, including escaped dots and a trailing backslash. It skips unencrypted TCP without TLS. The CLI and GUI report reasons for unsupported combinations without printing credentials.
+Keep the original encryption and header settings when pasting links. ConfigRelay repairs copied Markdown links starting with `vless\://`, including escaped dots and a trailing backslash. The CLI and GUI report reasons for unsupported combinations without printing credentials.
+
+**Unencrypted VLESS is disabled by default.** To include TCP, WebSocket and HTTPUpgrade links with empty, omitted or `none` security and no VLESS encryption, select **Allow unencrypted VLESS** or pass `-allow-plaintext` to `check` or `serve`. Network observers can read the VLESS credential and destination. The HTTPS probe still verifies the destination certificate and requires HTTP 204. Passing links are included in exports and subscriptions. ConfigRelay never retries a failed TLS connection in plaintext.
 
 For XHTTP, choose **All** or **XHTTP** in the GUI, or run `./configrelay check -transport xhttp`. Keep the original `sni`, HTTP `host`, `path`, fingerprint (`fp`) and ALPN settings. The checker accepts `insecure=0` and `allowInsecure=0` and rejects requests to disable verification. TLS certificate pins (`pcs` or `pinSHA256`) must be 64 hexadecimal digits and must agree if both appear. Xray checks the pin against the proxy certificate chain. A mismatch fails the check.
 
-XHTTP, WebSocket, gRPC, REALITY, Vision and custom TLS fingerprint or ALPN settings run in short-lived Xray workers with no inbound listener. TCP and XHTTP support native VLESS encryption, including TCP with REALITY and Vision. An empty or omitted TCP `security` value requires native encryption. Checks use fresh connections without retaining session tickets. The offline `run` command still accepts other structurally valid VLESS links.
+XHTTP, WebSocket, HTTPUpgrade, gRPC, REALITY, Vision and custom TLS fingerprint or ALPN settings run in short-lived Xray workers with no inbound listener. TCP and XHTTP support native VLESS encryption, including TCP with REALITY and Vision. Checks use fresh connections without retaining session tickets. The offline `run` command still accepts other structurally valid VLESS links.
 
 ### Collect from subscriptions and Telegram
 

@@ -43,17 +43,19 @@ func checkWithProgress(parent context.Context, input io.Reader, timeout time.Dur
 }
 
 type checkOptions struct {
-	Reliability bool
-	Transport   string
+	AllowPlaintext bool
+	Reliability    bool
+	Transport      string
 }
 
 func (o *checkOptions) flags(flags *flag.FlagSet) {
 	flags.BoolVar(&o.Reliability, "reliability", false, "rank by success rate across three probes, then mean latency")
-	flags.StringVar(&o.Transport, "transport", "", "limit checks to tcp, xhttp, ws or grpc")
+	flags.BoolVar(&o.AllowPlaintext, "allow-plaintext", false, "allow unencrypted VLESS (exposes credentials and destination)")
+	flags.StringVar(&o.Transport, "transport", "", "limit checks to tcp, xhttp, ws, httpupgrade or grpc")
 }
 func (o checkOptions) valid() bool {
 	switch o.Transport {
-	case "", "tcp", "ws", "grpc", "xhttp":
+	case "", "tcp", "ws", "grpc", "xhttp", "httpupgrade":
 		return true
 	}
 	return false
@@ -63,6 +65,8 @@ func transportName(u *url.URL) string {
 	switch u.Query().Get("type") {
 	case "websocket", "ws":
 		return "ws"
+	case "httpupgrade":
+		return "httpupgrade"
 	case "grpc":
 		return "grpc"
 	case "xhttp", "splithttp":
@@ -74,8 +78,9 @@ func transportName(u *url.URL) string {
 
 func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress)) ([]byte, error) {
 	if !o.valid() {
-		return nil, errors.New("transport must be tcp, xhttp, ws or grpc")
+		return nil, errors.New("transport must be tcp, xhttp, ws, httpupgrade or grpc")
 	}
+	parent = context.WithValue(parent, plaintextPermission{}, o.AllowPlaintext)
 	attempts := 1
 	if o.Reliability {
 		attempts = 3
@@ -90,7 +95,7 @@ func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.
 	reasons := map[string]int{}
 	for _, link := range links {
 		u, _ := url.Parse(link) // Already validated by readLinks.
-		if _, reason := parseTransport(u); reason != "" {
+		if _, reason := o.parseTransport(u); reason != "" {
 			reasons[reason]++
 		} else if o.Transport != "" && transportName(u) != o.Transport {
 			filtered++

@@ -224,6 +224,7 @@ $("run").onclick = async () => {
       .join("\n"),
     timeout: +$("timeout").value,
     transport: $("transport").value,
+    allowPlaintext: $("plaintext").checked,
     reliability: $("ranking").value === "reliable",
     concurrency: +$("workers").value,
   });

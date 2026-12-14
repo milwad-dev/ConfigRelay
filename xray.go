@@ -22,10 +22,19 @@ type tcpProfile struct {
 
 // Never include URL components in these diagnostics. Both CLI and GUI display them.
 func parseTransport(u *url.URL) (tcpProfile, string) {
+	return checkOptions{}.parseTransport(u)
+}
+
+const plaintextDisabled = "unencrypted VLESS disabled (enable Allow unencrypted VLESS or -allow-plaintext)"
+
+func (o checkOptions) parseTransport(u *url.URL) (tcpProfile, string) {
 	var p tcpProfile
-	q := u.Query()
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return p, "invalid transport options"
+	}
 	if transportName(u) != "tcp" || q.Get("security") == "reality" || q.Get("flow") != "" || q.Has("fp") || q.Has("alpn") || q.Has("pcs") || q.Has("pinSHA256") {
-		_, reason := xrayConfig(u)
+		_, reason := o.xrayConfig(u)
 		return tcpProfile{worker: true}, reason
 	}
 	for name, values := range q {
@@ -41,7 +50,7 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 	switch q.Get("type") {
 	case "", "raw", "tcp":
 	default:
-		return p, "only TCP and raw transports are supported"
+		return p, "unsupported transport"
 	}
 	if q.Get("flow") != "" {
 		return p, "unsupported VLESS flow"
@@ -65,7 +74,8 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 
 	switch q.Get("headerType") {
 	case "", "none":
-		if q.Has("host") || q.Has("path") {
+		// Exporters sometimes retain a stale host on explicitly raw TCP.
+		if (q.Has("host") && q.Get("headerType") != "none") || q.Has("path") {
 			return p, "host and path require an HTTP header"
 		}
 	case "http":
@@ -93,8 +103,8 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 
 	enc := q.Get("encryption")
 	if enc == "" || enc == "none" {
-		if p.serverName == "" {
-			return p, "unencrypted VLESS without TLS is disabled"
+		if p.serverName == "" && !o.AllowPlaintext {
+			return p, plaintextDisabled
 		}
 		return p, ""
 	}

@@ -61,6 +61,7 @@
                   <option value="tcp">TCP</option>
                   <option value="xhttp">XHTTP</option>
                   <option value="ws">WebSocket</option>
+                  <option value="httpupgrade">HTTPUpgrade</option>
                   <option value="grpc">gRPC</option>
                 </select></label
               >
@@ -88,6 +89,11 @@
                   max="120"
                   value="10"
               /></label>
+              <label>Allow unencrypted VLESS<input id="plaintext" type="checkbox" aria-describedby="plaintext-warning" /></label>
+              <p id="plaintext-warning">
+                Network observers can read the VLESS credential and destination
+                on unencrypted connections. Passing links are included in exports.
+              </p>
               <p class="hint">
                 Reliability runs three probes per link within the timeout. At
                 least two must pass. Use sources you trust.

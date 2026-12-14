@@ -24,6 +24,7 @@ var defaultProbe = httpsProbe{host: "connectivitycheck.gstatic.com"}
 const alternateHost = "www.gstatic.com"
 
 type alternateEndpoint struct{}
+type plaintextPermission struct{}
 
 // Read the VLESS response prefix lazily. The proxy may wait for the
 // destination's TLS handshake before forwarding its first response.
@@ -54,12 +55,13 @@ func (p httpsProbe) verify(ctx context.Context, u *url.URL) error {
 	if ctx.Value(alternateEndpoint{}) == true && p.host == defaultProbe.host {
 		p.host = alternateHost
 	}
-	profile, reason := parseTransport(u)
+	options := checkOptions{AllowPlaintext: ctx.Value(plaintextPermission{}) == true}
+	profile, reason := options.parseTransport(u)
 	if reason != "" {
 		return errors.New(reason)
 	}
 	if profile.worker {
-		return p.worker(ctx, u)
+		return p.worker(ctx, u, options.AllowPlaintext)
 	}
 	var dialer net.Dialer
 	raw, err := dialer.DialContext(ctx, "tcp", u.Host)

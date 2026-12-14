@@ -25,6 +25,7 @@ import (
 	"github.com/xtls/xray-core/proxy/vless/outbound"
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/grpc"
+	"github.com/xtls/xray-core/transport/internet/httpupgrade"
 	"github.com/xtls/xray-core/transport/internet/reality"
 	"github.com/xtls/xray-core/transport/internet/splithttp"
 	"github.com/xtls/xray-core/transport/internet/tcp"
@@ -35,17 +36,18 @@ import (
 // Full Xray instances share a process-wide dialer and gRPC connection pool.
 // Isolate each one in this executable, with a private stdin pipe and no inbound.
 type workerInput struct {
-	Link, Host string
-	Deadline   time.Time
+	Link, Host     string
+	Deadline       time.Time
+	AllowPlaintext bool
 }
 
-func (p httpsProbe) worker(ctx context.Context, u *url.URL) error {
+func (p httpsProbe) worker(ctx context.Context, u *url.URL, allowPlaintext bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	deadline, _ := ctx.Deadline()
-	data, err := json.Marshal(workerInput{u.String(), p.host, deadline})
+	data, err := json.Marshal(workerInput{Link: u.String(), Host: p.host, Deadline: deadline, AllowPlaintext: allowPlaintext})
 	if err != nil {
 		return err
 	}
@@ -60,7 +62,8 @@ func runXrayWorker(input io.Reader) bool {
 		return false
 	}
 	u, _ := url.Parse(job.Link)
-	config, reason := xrayConfig(u)
+	options := checkOptions{AllowPlaintext: job.AllowPlaintext}
+	config, reason := options.xrayConfig(u)
 	if reason != "" {
 		return false
 	}
@@ -91,7 +94,14 @@ func (p httpsProbe) throughXray(ctx context.Context, config *core.Config) error 
 // Construct only typed client settings. Never accept arbitrary Xray JSON,
 // file paths, listeners or routing instructions from a subscription.
 func xrayConfig(u *url.URL) (*core.Config, string) {
-	q := u.Query()
+	return checkOptions{}.xrayConfig(u)
+}
+
+func (o checkOptions) xrayConfig(u *url.URL) (*core.Config, string) {
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, "invalid transport options"
+	}
 	network := q.Get("type")
 	if network == "" || network == "raw" {
 		network = "tcp"
@@ -130,8 +140,8 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			if key == "host" && network == "tcp" && q.Get("security") == "reality" && q.Get("headerType") == "none" {
 				continue
 			}
-			if network != "websocket" && network != "splithttp" {
-				return nil, "host and path require WebSocket or XHTTP"
+			if network != "websocket" && network != "splithttp" && network != "httpupgrade" {
+				return nil, "host and path require WebSocket, HTTPUpgrade or XHTTP"
 			}
 		case "mode":
 			if network != "grpc" && network != "splithttp" {
@@ -182,6 +192,15 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	}
 	var security, settings *serial.TypedMessage
 	switch q.Get("security") {
+	case "", "none":
+		if (network != "websocket" && network != "httpupgrade") || fp != "" || flow != "" {
+			return nil, "transport requires TLS or REALITY"
+		}
+		if !o.AllowPlaintext {
+			return nil, plaintextDisabled
+		}
+		// Some HTTPUpgrade exporters include SNI even without TLS. Only
+		// the HTTP host is sent when the link specifies no security.
 	case "tls":
 		tlsConfig := &xtls.Config{ServerName: name, MinVersion: "1.2", Fingerprint: fp}
 		if q.Has("pcs") || q.Has("pinSHA256") {
@@ -288,12 +307,16 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			XPaddingKey: "x_padding", XPaddingHeader: "X-Padding",
 			XPaddingPlacement: "queryInHeader", XPaddingMethod: "repeat-x",
 		})
-	case "websocket":
+	case "websocket", "httpupgrade":
 		host, path := q.Get("host"), q.Get("path")
 		if host != "" && !validHost(host) || path != "" && !strings.HasPrefix(path, "/") {
-			return nil, "invalid WebSocket host or path"
+			return nil, "invalid WebSocket or HTTPUpgrade host or path"
 		}
-		settings = serial.ToTypedMessage(&websocket.Config{Host: host, Path: path})
+		if network == "httpupgrade" {
+			settings = serial.ToTypedMessage(&httpupgrade.Config{Host: host, Path: path})
+		} else {
+			settings = serial.ToTypedMessage(&websocket.Config{Host: host, Path: path})
+		}
 	case "grpc":
 		mode := q.Get("mode")
 		if mode != "" && mode != "gun" && mode != "multi" {
@@ -305,7 +328,10 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	}
 	stream := &internet.StreamConfig{
 		ProtocolName: network, TransportSettings: []*internet.TransportConfig{{ProtocolName: network, Settings: settings}},
-		SecurityType: security.Type, SecuritySettings: []*serial.TypedMessage{security},
+	}
+	if security != nil {
+		stream.SecurityType = security.Type
+		stream.SecuritySettings = []*serial.TypedMessage{security}
 	}
 	port, _ := strconv.ParseUint(u.Port(), 10, 16)
 	endpoint := &protocol.ServerEndpoint{Address: xnet.NewIPOrDomain(xnet.ParseAddress(u.Hostname())), Port: uint32(port), User: &protocol.User{Account: serial.ToTypedMessage(account)}}
