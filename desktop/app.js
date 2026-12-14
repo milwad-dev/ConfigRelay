@@ -7,6 +7,7 @@ let sources = [],
   controller,
   rows = [],
   total = 0,
+  found = 0,
   passed = 0,
   failed = 0,
   timer;
@@ -95,7 +96,7 @@ $("form").onsubmit = (e) => {
       )
         throw Error();
       sources.push({
-        title: u.host + " · " + (sources.length + 1),
+        title: u.hostname === "t.me" ? u.host + u.pathname : u.host + " · " + (sources.length + 1),
         address,
         selected: true,
       });
@@ -185,6 +186,7 @@ function update(event) {
   }
   if ("total" in event) {
     total = event.total;
+    found = total + event.unsupported + (event.filtered || 0);
     $("skipped").textContent = event.unsupported;
     const reasons = Object.entries(event.reasons || {}).map(
       ([reason, count]) => count + " × " + reason,
@@ -201,7 +203,7 @@ function update(event) {
   const done = passed + failed;
   $("passed").textContent = passed;
   $("failed").textContent = failed;
-  $("done").textContent = done + " of " + total + " checked";
+  $("done").textContent = found + (found === 1 ? " link" : " links") + " found · " + done + " of " + total + " checked";
   $("progress").value = total ? done / total : 0;
   $("percent").textContent = Math.floor($("progress").value * 100) + "%";
 }

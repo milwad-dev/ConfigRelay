@@ -90,3 +90,42 @@ func TestXrayProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelProfiles(t *testing.T) {
+	key := base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("x", 32)))
+	encrypted := "encryption=mlkem768x25519plus.native.0rtt." + key
+	reality := "security=reality&sni=front.example&pbk=" + key
+	ws := "type=ws&security=tls&pcs=" + strings.Repeat("ab", 32)
+	xhttp := "type=xhttp&security=tls&mode=auto&extra="
+	for _, tc := range []struct {
+		query string
+		want  bool
+	}{
+		{reality + "&type=xhttp&mode=auto&path=%2F", true},
+		{reality + "&type=tcp&headerType=none&host=unused.example&flow=xtls-rprx-vision&" + encrypted, true},
+		{reality + "&type=tcp&headerType=http&host=other.example", false},
+		{"type=tcp&security=&headerType=http&host=front.example&" + encrypted, true},
+		{"type=tcp&security=&encryption=none", false},
+		{ws + "&pinSHA256=" + strings.Repeat("AB", 32), true},
+		{ws + "&pinSHA256=" + strings.Repeat("aa", 32), false},
+		{xhttp + url.QueryEscape(`{"mode":"auto","xPaddingBytes":"100-1000"}`), true},
+		{xhttp + url.QueryEscape(`{"mode":"packet-up"}`), false},
+		{xhttp + url.QueryEscape(`{"xPaddingBytes":"1-99999"}`), false},
+		{xhttp + url.QueryEscape(`{"downloadSettings":{}}`), false},
+	} {
+		u, _ := url.Parse(fixturePrefix + "localhost:443?" + tc.query)
+		profile, reason := parseTransport(u)
+		if (reason == "") != tc.want {
+			t.Errorf("unexpected support for %s profile (%s)", transportName(u), reason)
+			continue
+		}
+		if tc.want && profile.worker {
+			cfg, _ := xrayConfig(u)
+			instance, err := core.New(cfg)
+			if err != nil {
+				t.Fatalf("profile initialization error (%T)", err)
+			}
+			instance.Close()
+		}
+	}
+}

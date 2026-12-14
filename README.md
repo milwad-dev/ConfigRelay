@@ -83,7 +83,7 @@ ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.g
 | TCP | `type=tcp`, `type=raw` or omitted type. TLS validates the proxy certificate against `sni` or the server host. |
 | Xray VLESS encryption | TCP with `security=none` or `tls` and `encryption=mlkem768x25519plus.native.0rtt.<key>` or the `1rtt` variant. Use one unpadded Base64URL X25519 or ML-KEM-768 public key. |
 | TCP HTTP header | `headerType=http` with a single `host` and optional `path` (default `/`). Can be combined with Xray VLESS encryption. The header host does not replace the proxy address. |
-| XHTTP | `type=xhttp` or `splithttp` with `security=tls`. Supports `mode=auto` (default), `packet-up`, `stream-up` and `stream-one`, plus native VLESS encryption as above. |
+| XHTTP | `type=xhttp` or `splithttp` with TLS or REALITY. Supports `mode=auto` (default), `packet-up`, `stream-up` and `stream-one`, plus native VLESS encryption. The optional JSON `extra` accepts only `mode` and an `xPaddingBytes` range such as `100-1000` (1–4096 bytes). |
 | WebSocket | `type=ws&security=tls`, optional `host` and `path`. |
 | gRPC | `type=grpc` with TLS or REALITY, optional `serviceName`, `authority` and `mode=gun` or `multi`. |
 | REALITY | `security=reality` requires `sni` and `pbk`. Accepts `fp`, `sid` and `spx`. |
@@ -91,9 +91,9 @@ ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.g
 
 Keep the original encryption and header settings when pasting links. ConfigRelay repairs copied Markdown links starting with `vless\://`, including escaped dots and a trailing backslash. It skips unencrypted TCP without TLS. The CLI and GUI report reasons for unsupported combinations without printing credentials.
 
-For XHTTP, choose **All** or **XHTTP** in the GUI, or run `./configrelay check -transport xhttp`. Keep the original `sni`, HTTP `host`, `path`, fingerprint (`fp`) and ALPN settings. The checker accepts `insecure=0` and `allowInsecure=0` and rejects requests to disable verification. An optional `pcs` must be a single 64-digit hexadecimal SHA-256 certificate pin. Xray checks it against the proxy certificate chain. A mismatch fails the check.
+For XHTTP, choose **All** or **XHTTP** in the GUI, or run `./configrelay check -transport xhttp`. Keep the original `sni`, HTTP `host`, `path`, fingerprint (`fp`) and ALPN settings. The checker accepts `insecure=0` and `allowInsecure=0` and rejects requests to disable verification. TLS certificate pins (`pcs` or `pinSHA256`) must be 64 hexadecimal digits and must agree if both appear. Xray checks the pin against the proxy certificate chain. A mismatch fails the check.
 
-XHTTP, WebSocket, gRPC, REALITY, Vision and custom TLS fingerprint or ALPN settings run in short-lived Xray workers with no inbound listener. Only XHTTP among these worker profiles supports native VLESS encryption. Checks use fresh connections without retaining session tickets. The offline `run` command still accepts other structurally valid VLESS links.
+XHTTP, WebSocket, gRPC, REALITY, Vision and custom TLS fingerprint or ALPN settings run in short-lived Xray workers with no inbound listener. TCP and XHTTP support native VLESS encryption, including TCP with REALITY and Vision. An empty or omitted TCP `security` value requires native encryption. Checks use fresh connections without retaining session tickets. The offline `run` command still accepts other structurally valid VLESS links.
 
 ### Collect from subscriptions and Telegram
 
@@ -114,7 +114,8 @@ Names can contain letters, digits, and internal hyphens. Blank lines and lines s
 The second command runs only if collection succeeds. In `collected.txt`, each link has `# source` comments listing its origins. Both `run` and `check` ignore these comments. Use `./configrelay refresh -output -` for links alone.
 
 - **Subscriptions** can be plain text with one URI per line or a standard or URL-safe Base64 encoding of that list.
-- **Telegram** collection reads the latest public channel preview or a single specified post. Private channels and history pagination are unsupported.
+- **Telegram** collection reads the 10 newest messages available on each public channel preview. Messages without links count toward the limit. A single message can supply multiple links. A specific post URL reads only that post. Private channels and history pagination are unsupported.
+- The source URL is visible while you type. The source list shows Telegram channel paths and hides private subscription paths. Progress counts unique links found, then tracks checks separately from unsupported and filtered links.
 - If Telegram times out, check that you can open `https://t.me/s/CHANNEL` in a browser. On macOS, ConfigRelay automatically uses an enabled loopback Secure Web Proxy or SOCKS proxy for Telegram previews. `HTTPS_PROXY` takes precedence and `NO_PROXY` exclusions apply. Other subscriptions and VLESS checks keep their existing network settings.
 - **Refresh limits** are 64 sources, 4 MiB per response, and 32 MiB total. The default timeout is 15 seconds per source. Every source must return HTTP 200 and at least one structurally valid VLESS link. Redirects are skipped and cause the refresh to fail.
 

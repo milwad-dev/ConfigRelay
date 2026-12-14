@@ -102,7 +102,7 @@
               <span id="phase" role="status">Ready</span>
             </div>
             <div class="line counts">
-              <span id="done">0 of 0 checked</span
+              <span id="done">0 links found · 0 of 0 checked</span
               ><strong id="percent">0%</strong>
             </div>
             <progress id="progress" value="0" max="1"></progress>
@@ -172,7 +172,9 @@
         <label id="address"
           >HTTPS URL<input
             id="url"
-            type="password"
+            type="url"
+            spellcheck="false"
+            autocapitalize="none"
             placeholder="https://"
             autocomplete="off"
         /></label>
@@ -183,6 +185,7 @@
             spellcheck="false"
           ></textarea>
         </label>
+        <p>Telegram channels include the latest 10 public messages. Use a post URL for a single message.</p>
         <p>Added sources stay in this window until you reload or close it.</p>
         <p id="problem" role="alert"></p>
         <div class="actions">

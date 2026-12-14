@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,35 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 func (f fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 const sampleLink = fixturePrefix + "example.org:443?security=tls&type=tcp"
+
+func TestTelegramLatestMessages(t *testing.T) {
+	var page strings.Builder
+	for _, id := range []int{101, 100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 100} {
+		fmt.Fprintf(&page, "<div data-post='TestFeed/%d'>", id)
+		if id != 99 {
+			fmt.Fprintf(&page, "<div class='tgme_widget_message_text'>%s#%d", sampleLink, id)
+			if id == 100 {
+				fmt.Fprintf(&page, "<br>%s#extra", sampleLink)
+			}
+			page.WriteString("</div>")
+		}
+		page.WriteString("</div>")
+	}
+	page.WriteString("<div data-post='OtherFeed/102'></div>")
+	for _, tc := range []struct{ post, want string }{
+		{"", "92 93 94 95 96 97 98 100 extra 101"},
+		{"91", "91"},
+	} {
+		var labels []string
+		telegramLinks([]byte(page.String()), source{channel: "testfeed", post: tc.post}, func(link, origin string) {
+			_, label, _ := strings.Cut(link, "#")
+			labels = append(labels, label)
+		})
+		if strings.Join(labels, " ") != tc.want {
+			t.Error("incorrect latest-message selection")
+		}
+	}
+}
 
 func TestRefresh(t *testing.T) {
 	second := fixturePrefix + "example.org:8443"

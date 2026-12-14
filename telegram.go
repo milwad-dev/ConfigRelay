@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
 )
 
 var postID = regexp.MustCompile("^[1-9][0-9]{0,18}$")
+
+const telegramMessageLimit = 10
+
 var telegramURI = regexp.MustCompile(`(?i)vless\\?://[^\s<>"\x{00a0}\x{200b}]+`)
 
 func attribute(n *html.Node, key string) string {
@@ -29,14 +33,26 @@ func telegramLinks(body []byte, s source, add func(string, string)) {
 	if err != nil {
 		return
 	}
+	// Select messages before extraction. A photo or a post without links
+	// still counts, and a single message can contain many configurations.
+	posts := make(map[uint64]*html.Node)
+	var ids []uint64
+	for node := range doc.Descendants() {
+		channel, id, ok := strings.Cut(attribute(node, "data-post"), "/")
+		if !ok || !strings.EqualFold(channel, s.channel) || !postID.MatchString(id) || (s.post != "" && s.post != id) {
+			continue
+		}
+		number, _ := strconv.ParseUint(id, 10, 64)
+		if posts[number] == nil {
+			posts[number] = node
+			ids = append(ids, number)
+		}
+	}
+	slices.Sort(ids)
 	var walk func(*html.Node, string)
 	walk = func(n *html.Node, origin string) {
-		if post := attribute(n, "data-post"); post != "" {
-			channel, id, _ := strings.Cut(post, "/")
-			if !strings.EqualFold(channel, s.channel) || !postID.MatchString(id) || (s.post != "" && s.post != id) {
-				return
-			}
-			origin = s.name + " https://t.me/" + post
+		if attribute(n, "data-post") != "" {
+			return
 		}
 		if origin != "" && slices.Contains(strings.Fields(attribute(n, "class")), "tgme_widget_message_text") {
 			var text strings.Builder
@@ -68,5 +84,11 @@ func telegramLinks(body []byte, s source, add func(string, string)) {
 		}
 	}
 
-	walk(doc, "")
+	for _, id := range ids[max(0, len(ids)-telegramMessageLimit):] {
+		post := posts[id]
+		origin := s.name + " https://t.me/" + attribute(post, "data-post")
+		for child := range post.ChildNodes() {
+			walk(child, origin)
+		}
+	}
 }

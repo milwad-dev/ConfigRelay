@@ -116,11 +116,20 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			if q.Get("security") != "tls" || (values[0] != "0" && values[0] != "false") {
 				return nil, "TLS verification cannot be disabled"
 			}
-		case "pcs":
-			if q.Get("security") != "tls" || network != "splithttp" {
-				return nil, "certificate pinning requires XHTTP with TLS"
+		case "pcs", "pinSHA256":
+			if q.Get("security") != "tls" {
+				return nil, "certificate pinning requires TLS"
+			}
+		case "extra":
+			if network != "splithttp" {
+				return nil, "extra requires XHTTP"
 			}
 		case "host", "path":
+			// Some exporters include a Host header even for raw REALITY TCP.
+			// Without an HTTP header only the explicit SNI is used.
+			if key == "host" && network == "tcp" && q.Get("security") == "reality" && q.Get("headerType") == "none" {
+				continue
+			}
 			if network != "websocket" && network != "splithttp" {
 				return nil, "host and path require WebSocket or XHTTP"
 			}
@@ -142,8 +151,8 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	}
 	account := &vless.Account{Id: u.User.Username(), Encryption: "none", Flow: q.Get("flow")}
 	if enc := q.Get("encryption"); enc != "" && enc != "none" {
-		if network != "splithttp" {
-			return nil, "VLESS encryption requires basic TCP or XHTTP"
+		if network != "splithttp" && network != "tcp" {
+			return nil, "VLESS encryption requires TCP or XHTTP"
 		}
 		client, reason := parseEncryption(enc)
 		if reason != "" {
@@ -175,8 +184,14 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	switch q.Get("security") {
 	case "tls":
 		tlsConfig := &xtls.Config{ServerName: name, MinVersion: "1.2", Fingerprint: fp}
-		if q.Has("pcs") {
-			pin, err := hex.DecodeString(q.Get("pcs"))
+		if q.Has("pcs") || q.Has("pinSHA256") {
+			value := q.Get("pcs")
+			if !q.Has("pcs") {
+				value = q.Get("pinSHA256")
+			} else if q.Has("pinSHA256") && !strings.EqualFold(value, q.Get("pinSHA256")) {
+				return nil, "conflicting certificate pins"
+			}
+			pin, err := hex.DecodeString(value)
 			if err != nil || len(pin) != sha256.Size {
 				return nil, "invalid SHA-256 certificate pin"
 			}
@@ -187,8 +202,8 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 		}
 		security = serial.ToTypedMessage(tlsConfig)
 	case "reality":
-		if network != "tcp" && network != "grpc" {
-			return nil, "REALITY requires TCP or gRPC"
+		if network != "tcp" && network != "grpc" && network != "splithttp" {
+			return nil, "REALITY requires TCP, XHTTP or gRPC"
 		}
 		key, err := base64.RawURLEncoding.Strict().DecodeString(q.Get("pbk"))
 		if err != nil || len(key) != 32 || q.Get("sni") == "" {
@@ -219,6 +234,32 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 		settings = serial.ToTypedMessage(&tcp.Config{})
 	case "splithttp":
 		host, path, mode := q.Get("host"), q.Get("path"), q.Get("mode")
+		var padding *splithttp.RangeConfig
+		if q.Has("extra") {
+			var extra map[string]string
+			if json.Unmarshal([]byte(q.Get("extra")), &extra) != nil || extra == nil {
+				return nil, "invalid XHTTP extra"
+			}
+			for key, value := range extra {
+				switch key {
+				case "mode":
+					if mode != "" && mode != value {
+						return nil, "conflicting XHTTP modes"
+					}
+					mode = value
+				case "xPaddingBytes":
+					lo, hi, _ := strings.Cut(value, "-")
+					from, err1 := strconv.ParseUint(lo, 10, 16)
+					to, err2 := strconv.ParseUint(hi, 10, 16)
+					if err1 != nil || err2 != nil || from == 0 || from > to || to > 4096 {
+						return nil, "invalid XHTTP padding range"
+					}
+					padding = &splithttp.RangeConfig{From: int32(from), To: int32(to)}
+				default:
+					return nil, "unsupported XHTTP extra option"
+				}
+			}
+		}
 		if host != "" && !validHost(host) {
 			return nil, "invalid XHTTP host"
 		}
@@ -241,7 +282,7 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			return nil, "unsupported XHTTP ALPN"
 		}
 		settings = serial.ToTypedMessage(&splithttp.Config{
-			Host: host, Path: path, Mode: mode,
+			Host: host, Path: path, Mode: mode, XPaddingBytes: padding,
 			UplinkHTTPMethod: "POST", SessionIDPlacement: "path", SeqPlacement: "path",
 			UplinkDataPlacement: "auto", UplinkDataKey: "X-Data",
 			XPaddingKey: "x_padding", XPaddingHeader: "X-Padding",

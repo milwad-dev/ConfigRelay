@@ -24,7 +24,7 @@ type tcpProfile struct {
 func parseTransport(u *url.URL) (tcpProfile, string) {
 	var p tcpProfile
 	q := u.Query()
-	if transportName(u) != "tcp" || q.Get("security") == "reality" || q.Get("flow") != "" || q.Has("fp") || q.Has("alpn") {
+	if transportName(u) != "tcp" || q.Get("security") == "reality" || q.Get("flow") != "" || q.Has("fp") || q.Has("alpn") || q.Has("pcs") || q.Has("pinSHA256") {
 		_, reason := xrayConfig(u)
 		return tcpProfile{worker: true}, reason
 	}
@@ -55,7 +55,7 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 		if !validHost(p.serverName) {
 			return p, "invalid TLS server name"
 		}
-	case "none":
+	case "none", "":
 		if q.Get("sni") != "" {
 			return p, "SNI requires TLS"
 		}
