@@ -24,7 +24,7 @@ type tcpProfile struct {
 func parseTransport(u *url.URL) (tcpProfile, string) {
 	var p tcpProfile
 	q := u.Query()
-	if q.Get("type") == "ws" || q.Get("type") == "grpc" || q.Get("security") == "reality" || q.Get("flow") != "" || q.Has("fp") || q.Has("alpn") {
+	if transportName(u) != "tcp" || q.Get("security") == "reality" || q.Get("flow") != "" || q.Has("fp") || q.Has("alpn") {
 		_, reason := xrayConfig(u)
 		return tcpProfile{worker: true}, reason
 	}
@@ -99,9 +99,15 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 		return p, ""
 	}
 
+	client, reason := parseEncryption(enc)
+	p.encryption = client
+	return p, reason
+}
+
+func parseEncryption(enc string) (*encryption.ClientInstance, string) {
 	fields := strings.SplitN(enc, ".", 4)
 	if len(fields) != 4 || fields[0] != "mlkem768x25519plus" || fields[1] != "native" {
-		return p, "unsupported VLESS encryption"
+		return nil, "unsupported VLESS encryption"
 	}
 	var seconds uint32
 	switch fields[2] {
@@ -109,18 +115,17 @@ func parseTransport(u *url.URL) (tcpProfile, string) {
 		seconds = 1
 	case "1rtt":
 	default:
-		return p, "unsupported VLESS encryption handshake"
+		return nil, "unsupported VLESS encryption handshake"
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(fields[3])
 	if err != nil || (len(key) != 32 && len(key) != 1184) || strings.ContainsAny(fields[3], "\r\n") {
-		return p, "invalid VLESS encryption key"
+		return nil, "invalid VLESS encryption key"
 	}
-	p.encryption = new(encryption.ClientInstance)
-	if err := p.encryption.Init([][]byte{key}, 0, seconds, ""); err != nil {
-		return p, "invalid VLESS encryption key"
+	client := new(encryption.ClientInstance)
+	if err := client.Init([][]byte{key}, 0, seconds, ""); err != nil {
+		return nil, "invalid VLESS encryption key"
 	}
-
-	return p, ""
+	return client, ""
 }
 
 // Apply the same layers as Xray's TCP dialer and VLESS outbound. Each check

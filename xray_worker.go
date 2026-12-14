@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet"
 	"github.com/xtls/xray-core/transport/internet/grpc"
 	"github.com/xtls/xray-core/transport/internet/reality"
+	"github.com/xtls/xray-core/transport/internet/splithttp"
 	"github.com/xtls/xray-core/transport/internet/tcp"
 	xtls "github.com/xtls/xray-core/transport/internet/tls"
 	"github.com/xtls/xray-core/transport/internet/websocket"
@@ -97,6 +99,9 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	if network == "ws" {
 		network = "websocket"
 	}
+	if network == "xhttp" {
+		network = "splithttp"
+	}
 	for key, values := range q {
 		if len(values) != 1 || strings.ContainsAny(values[0], "\r\n\x00") {
 			return nil, "invalid or repeated transport option"
@@ -107,11 +112,23 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			if q.Get("security") != "tls" {
 				return nil, "ALPN requires TLS"
 			}
-		case "host", "path":
-			if network != "websocket" {
-				return nil, "invalid WebSocket options"
+		case "insecure", "allowInsecure":
+			if q.Get("security") != "tls" || (values[0] != "0" && values[0] != "false") {
+				return nil, "TLS verification cannot be disabled"
 			}
-		case "serviceName", "authority", "mode":
+		case "pcs":
+			if q.Get("security") != "tls" || network != "splithttp" {
+				return nil, "certificate pinning requires XHTTP with TLS"
+			}
+		case "host", "path":
+			if network != "websocket" && network != "splithttp" {
+				return nil, "host and path require WebSocket or XHTTP"
+			}
+		case "mode":
+			if network != "grpc" && network != "splithttp" {
+				return nil, "mode requires gRPC or XHTTP"
+			}
+		case "serviceName", "authority":
 			if network != "grpc" {
 				return nil, "invalid gRPC options"
 			}
@@ -123,8 +140,18 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 			return nil, "unrecognized transport option"
 		}
 	}
+	account := &vless.Account{Id: u.User.Username(), Encryption: "none", Flow: q.Get("flow")}
 	if enc := q.Get("encryption"); enc != "" && enc != "none" {
-		return nil, "VLESS encryption requires the basic TCP profile"
+		if network != "splithttp" {
+			return nil, "VLESS encryption requires basic TCP or XHTTP"
+		}
+		client, reason := parseEncryption(enc)
+		if reason != "" {
+			return nil, reason
+		}
+		// Xray's outbound consumes the key and handshake mode separately.
+		account.Encryption = base64.RawURLEncoding.EncodeToString(client.NfsPKeysBytes[0])
+		account.Seconds = client.Seconds
 	}
 	if header := q.Get("headerType"); header != "" && header != "none" {
 		return nil, "HTTP header requires the basic TCP profile"
@@ -148,6 +175,13 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	switch q.Get("security") {
 	case "tls":
 		tlsConfig := &xtls.Config{ServerName: name, MinVersion: "1.2", Fingerprint: fp}
+		if q.Has("pcs") {
+			pin, err := hex.DecodeString(q.Get("pcs"))
+			if err != nil || len(pin) != sha256.Size {
+				return nil, "invalid SHA-256 certificate pin"
+			}
+			tlsConfig.PinnedPeerCertSha256 = [][]byte{pin}
+		}
 		if q.Get("alpn") != "" {
 			tlsConfig.NextProtocol = strings.Split(q.Get("alpn"), ",")
 		}
@@ -183,6 +217,36 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 	switch network {
 	case "tcp":
 		settings = serial.ToTypedMessage(&tcp.Config{})
+	case "splithttp":
+		host, path, mode := q.Get("host"), q.Get("path"), q.Get("mode")
+		if host != "" && !validHost(host) {
+			return nil, "invalid XHTTP host"
+		}
+		if path == "" {
+			path = "/"
+		}
+		if _, err := url.ParseRequestURI(path); err != nil || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, " \t") {
+			return nil, "invalid XHTTP path"
+		}
+		switch mode {
+		case "":
+			mode = "auto"
+		case "auto", "packet-up", "stream-up", "stream-one":
+		default:
+			return nil, "unsupported XHTTP mode"
+		}
+		switch q.Get("alpn") {
+		case "", "h2", "http/1.1", "h2,http/1.1":
+		default:
+			return nil, "unsupported XHTTP ALPN"
+		}
+		settings = serial.ToTypedMessage(&splithttp.Config{
+			Host: host, Path: path, Mode: mode,
+			UplinkHTTPMethod: "POST", SessionIDPlacement: "path", SeqPlacement: "path",
+			UplinkDataPlacement: "auto", UplinkDataKey: "X-Data",
+			XPaddingKey: "x_padding", XPaddingHeader: "X-Padding",
+			XPaddingPlacement: "queryInHeader", XPaddingMethod: "repeat-x",
+		})
 	case "websocket":
 		host, path := q.Get("host"), q.Get("path")
 		if host != "" && !validHost(host) || path != "" && !strings.HasPrefix(path, "/") {
@@ -203,7 +267,6 @@ func xrayConfig(u *url.URL) (*core.Config, string) {
 		SecurityType: security.Type, SecuritySettings: []*serial.TypedMessage{security},
 	}
 	port, _ := strconv.ParseUint(u.Port(), 10, 16)
-	account := &vless.Account{Id: u.User.Username(), Encryption: "none", Flow: flow}
 	endpoint := &protocol.ServerEndpoint{Address: xnet.NewIPOrDomain(xnet.ParseAddress(u.Hostname())), Port: uint32(port), User: &protocol.User{Account: serial.ToTypedMessage(account)}}
 	return &core.Config{
 		App: []*serial.TypedMessage{serial.ToTypedMessage(&dispatcher.Config{}), serial.ToTypedMessage(&proxyman.OutboundConfig{})},

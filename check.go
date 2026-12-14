@@ -49,11 +49,11 @@ type checkOptions struct {
 
 func (o *checkOptions) flags(flags *flag.FlagSet) {
 	flags.BoolVar(&o.Reliability, "reliability", false, "rank by success rate across three probes, then mean latency")
-	flags.StringVar(&o.Transport, "transport", "", "limit checks to tcp, ws or grpc")
+	flags.StringVar(&o.Transport, "transport", "", "limit checks to tcp, xhttp, ws or grpc")
 }
 func (o checkOptions) valid() bool {
 	switch o.Transport {
-	case "", "tcp", "ws", "grpc":
+	case "", "tcp", "ws", "grpc", "xhttp":
 		return true
 	}
 	return false
@@ -65,6 +65,8 @@ func transportName(u *url.URL) string {
 		return "ws"
 	case "grpc":
 		return "grpc"
+	case "xhttp", "splithttp":
+		return "xhttp"
 	default:
 		return "tcp"
 	}
@@ -72,7 +74,7 @@ func transportName(u *url.URL) string {
 
 func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress)) ([]byte, error) {
 	if !o.valid() {
-		return nil, errors.New("transport must be tcp, ws or grpc")
+		return nil, errors.New("transport must be tcp, xhttp, ws or grpc")
 	}
 	attempts := 1
 	if o.Reliability {
