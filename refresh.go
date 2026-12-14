@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -68,8 +69,12 @@ func parseSources(input io.Reader) ([]source, error) {
 	return sources, nil
 }
 
-func fetch(client *http.Client, address string) ([]byte, error) {
-	resp, err := client.Get(address)
+func fetch(ctx context.Context, client *http.Client, address string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, errors.New("invalid source URL")
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		// HTTP errors can contain the full subscription URL.
 		return nil, errors.New("request failed or timed out")
@@ -117,12 +122,22 @@ func refresh(input io.Reader, transport http.RoundTripper, timeout time.Duration
 		return nil, err
 	}
 
+	return collectSources(context.Background(), sources, transport, timeout, annotate, nil)
+}
+
+func collectSources(ctx context.Context, sources []source, transport http.RoundTripper, timeout time.Duration, annotate bool, progress func(int)) ([]byte, error) {
 	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var links []*collectedLink
 	index := map[string]*collectedLink{}
 	total := 0
 	for i, s := range sources {
-		body, err := fetch(client, s.address)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if progress != nil {
+			progress(i)
+		}
+		body, err := fetch(ctx, client, s.address)
 		if err != nil {
 			return nil, fmt.Errorf("source %d: %w", i+1, err)
 		}

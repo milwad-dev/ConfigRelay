@@ -1,0 +1,256 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+//go:embed desktop
+var desktopFiles embed.FS
+
+type desktop struct {
+	host, token string
+	sources     []source
+	transport   http.RoundTripper
+	verify      func(context.Context, *url.URL) error
+	busy        atomic.Bool
+}
+
+type selection struct {
+	Names                []string
+	Extra                []string
+	Links                string
+	Timeout, Concurrency int
+}
+
+func (d *desktop) selected(s selection) ([]source, error) {
+	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra) > 64 {
+		return nil, errors.New("invalid check settings or too many sources")
+	}
+	var sources []source
+	seen := map[string]bool{}
+	for _, name := range s.Names {
+		for _, src := range d.sources {
+			if src.name == name && !seen[name] {
+				sources = append(sources, src)
+				seen[name] = true
+				break
+			}
+		}
+	}
+	if len(sources) != len(s.Names) {
+		return nil, errors.New("unknown or repeated source")
+	}
+	for i, address := range s.Extra {
+		if len(strings.Fields(address)) != 1 || strings.ContainsAny(address, "\r\n") {
+			return nil, errors.New("enter one HTTPS URL per source")
+		}
+		extra, err := parseSources(strings.NewReader(fmt.Sprintf("added-%d %s", i+1, address)))
+		if err != nil {
+			return nil, errors.New("invalid HTTPS subscription or public Telegram URL")
+		}
+		sources = append(sources, extra[0])
+	}
+	if len(sources) == 0 && strings.TrimSpace(s.Links) == "" {
+		return nil, errors.New("select a source or add VLESS links")
+	}
+	return sources, nil
+}
+
+func (d *desktop) handler() http.Handler {
+	root, _ := fs.Sub(desktopFiles, "desktop")
+	assets := http.FileServerFS(root)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Host != d.host {
+			http.NotFound(w, r)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			assets.ServeHTTP(w, r)
+			return
+		}
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session")), []byte(d.token)) != 1 || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+d.host) {
+			http.Error(w, "Session expired. Reopen ConfigRelay.", 403)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/sources":
+			names := make([]string, 0, len(d.sources))
+			for _, src := range d.sources {
+				names = append(names, src.name)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(names)
+		case "POST /api/check":
+			d.check(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
+	if !d.busy.CompareAndSwap(false, true) {
+		http.Error(w, "A check is already running.", 409)
+		return
+	}
+	defer d.busy.Store(false)
+	var s selection
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)).Decode(&s) != nil {
+		http.Error(w, "Invalid input or request exceeds 8 MiB.", 400)
+		return
+	}
+	sources, err := d.selected(s)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	enc := json.NewEncoder(w)
+	controller := http.NewResponseController(w)
+	send := func(event any) {
+		if enc.Encode(event) != nil || controller.Flush() != nil {
+			cancel()
+		}
+	}
+	var input bytes.Buffer
+	if len(sources) > 0 {
+		links, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, func(i int) {
+			send(map[string]int{"source": i + 1, "count": len(sources)})
+		})
+		if err != nil {
+			send(map[string]string{"error": err.Error()})
+			return
+		}
+		input.Write(links)
+	}
+	input.WriteString(s.Links)
+	times := map[string]int64{}
+	data, err := checkWithProgress(ctx, &input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
+		if p.Result == nil {
+			send(map[string]int{"total": p.Total, "unsupported": p.Unsupported})
+			return
+		}
+		result := p.Result
+		if result.passed {
+			times[result.link] = result.elapsed.Milliseconds()
+		}
+		send(map[string]bool{"passed": result.passed})
+	})
+	if err != nil {
+		send(map[string]string{"error": err.Error()})
+		return
+	}
+	type row struct {
+		Host, Link string
+		MS         int64
+	}
+	rows := make([]row, 0, len(times))
+	for link := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
+		u, _ := url.Parse(link)
+		rows = append(rows, row{u.Host, link, times[link]})
+	}
+	send(map[string]any{"rows": rows})
+}
+
+func launchDesktop(address string) error {
+	var commands [][]string
+	switch runtime.GOOS {
+	case "darwin":
+		commands = [][]string{{"open", "-na", "Google Chrome", "--args", "--app=" + address}, {"open", address}}
+	case "windows":
+		for _, key := range []string{"ProgramFiles(x86)", "ProgramFiles"} {
+			if dir := os.Getenv(key); dir != "" {
+				commands = append(commands, []string{filepath.Join(dir, "Microsoft", "Edge", "Application", "msedge.exe"), "--app=" + address})
+			}
+		}
+		commands = append(commands, []string{"rundll32.exe", "url.dll,FileProtocolHandler", address})
+	default:
+		for _, browser := range []string{"google-chrome", "chromium", "chromium-browser"} {
+			commands = append(commands, []string{browser, "--app=" + address})
+		}
+		commands = append(commands, []string{"xdg-open", address})
+	}
+	for _, args := range commands {
+		cmd := exec.Command(args[0], args[1:]...)
+		if args[0] == "open" {
+			if cmd.Run() == nil {
+				return nil
+			}
+			continue
+		}
+		if cmd.Start() == nil {
+			go cmd.Wait()
+			return nil
+		}
+	}
+	return errors.New("could not launch a desktop browser")
+}
+
+func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
+	flags := flag.NewFlagSet("configrelay gui", flag.ContinueOnError)
+	file := flags.String("input", "sources.txt", "optional source list")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("see configrelay gui -help")
+	}
+	var input io.Reader = os.Stdin
+	if *file != "-" {
+		f, err := os.Open(*file)
+		if err == nil {
+			defer f.Close()
+			input = f
+		} else if *file == "sources.txt" && errors.Is(err, os.ErrNotExist) {
+			input = nil
+		} else {
+			return err
+		}
+	}
+	d := desktop{token: rand.Text(), transport: transport, verify: probe.verify}
+	if input != nil {
+		sources, err := parseSources(input)
+		if err != nil {
+			return err
+		}
+		d.sources = sources
+	}
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	d.host = l.Addr().String()
+	server := http.Server{Handler: d.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	if err := launchDesktop("http://" + d.host + "/#" + d.token); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "ConfigRelay is running locally. Press Ctrl+C to stop.")
+	return server.Serve(l)
+}

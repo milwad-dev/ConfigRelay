@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ConfigRelay</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#087869" />
+          <path d="M7 14 18 8l11 6-11 6z" fill="#fff" />
+          <path
+            d="M7 19l11 6 11-6M7 24l11 6 11-6"
+            fill="none"
+            stroke="#90eed5"
+            stroke-width="2.4"
+            stroke-linejoin="round"
+          /></svg
+        >ConfigRelay<span class="local">Local session</span
+        ><button id="help">Import guide</button>
+      </nav>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1>Connection check</h1>
+          <p>Find the fastest working VLESS links on your network.</p>
+        </div>
+        <button class="primary" id="run" disabled>Run check</button>
+      </div>
+      <div class="layout">
+        <div>
+          <fieldset id="controls" disabled>
+            <section>
+              <div class="line">
+                <h2>Sources</h2>
+                <button class="link" id="all" hidden>Select all</button>
+              </div>
+              <div id="sources"></div>
+              <p id="empty">
+                Add a subscription or public Telegram URL, or load a file of
+                VLESS links.
+              </p>
+              <button class="wide" id="add">＋ Add source</button>
+              <label class="file"
+                >Load links from file<input
+                  type="file"
+                  id="file"
+                  accept=".txt,text/plain"
+              /></label>
+            </section>
+            <section>
+              <h2>Check settings</h2>
+              <label
+                >Parallel checks<input
+                  id="workers"
+                  required
+                  type="number"
+                  min="1"
+                  max="128"
+                  value="4"
+              /></label>
+              <label
+                >Timeout (seconds)<input
+                  id="timeout"
+                  required
+                  type="number"
+                  min="1"
+                  max="120"
+                  value="10"
+              /></label>
+              <p class="hint">
+                Only TCP over TLS is supported. Use sources you trust.
+              </p>
+            </section>
+          </fieldset>
+        </div>
+        <div>
+          <section>
+            <div class="line">
+              <h2>Check progress</h2>
+              <span id="phase" role="status">Ready</span>
+            </div>
+            <div class="line counts">
+              <span id="done">0 of 0 checked</span
+              ><strong id="percent">0%</strong>
+            </div>
+            <progress id="progress" value="0" max="1"></progress>
+            <div class="stats">
+              <div>Passed<b id="passed">0</b></div>
+              <div>Failed<b id="failed">0</b></div>
+              <div>Unsupported<b id="skipped">0</b></div>
+            </div>
+          </section>
+          <p id="notice" role="alert" hidden></p>
+          <section class="results">
+            <div class="line">
+              <h2>Verified links <span id="count">0</span></h2>
+              <div class="actions">
+                <button id="save" disabled>Save file</button
+                ><button id="copy" disabled>Copy links</button>
+              </div>
+            </div>
+            <div id="waiting">
+              <svg viewBox="0 0 120 52" width="120" aria-hidden="true">
+                <path stroke="#a1cdc6" stroke-dasharray="3 4" d="M0 26h120" />
+                <path
+                  fill="none"
+                  stroke="#138778"
+                  stroke-width="2.5"
+                  stroke-linejoin="round"
+                  d="M14 26h22l7-9 10 24L64 6l9 26 6-6h27"
+                />
+                <g fill="#138778">
+                  <circle cx="14" cy="26" r="3" />
+                  <circle cx="106" cy="26" r="3" />
+                </g>
+              </svg>
+              <h3>No verified links yet</h3>
+              <p>Run a check to rank passing links by latency.</p>
+            </div>
+            <div id="table" hidden>
+              <p id="previous"></p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Server</th>
+                    <th>Latency</th>
+                    <th>Import</th>
+                  </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <dialog id="source">
+      <form id="form">
+        <h2>Add source</h2>
+        <label
+          >Source type<select id="type">
+            <option value="url">Subscription or Telegram</option>
+            <option value="links">Paste VLESS links</option>
+          </select></label
+        >
+        <label id="address"
+          >HTTPS URL<input
+            id="url"
+            type="password"
+            placeholder="https://"
+            autocomplete="off"
+        /></label>
+        <label id="paste" hidden
+          >One VLESS link per line<textarea
+            rows="6"
+            id="links"
+            spellcheck="false"
+          ></textarea>
+        </label>
+        <p>Added sources stay in this window until you reload or close it.</p>
+        <p id="problem" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="cancel">Cancel</button
+          ><button class="primary">Add source</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="guide">
+      <h2>Import into your client</h2>
+      <ol>
+        <li>Select trusted sources and run a check.</li>
+        <li>
+          Choose <strong>Copy links</strong> for all passing links or
+          <strong>Copy</strong> for one server.
+        </li>
+        <li>
+          In v2rayN, import share links from the clipboard. Clear the clipboard
+          afterward to protect credentials.
+        </li>
+      </ol>
+      <p>
+        For automatic updates, run <code>configrelay serve</code> with your
+        sources file and add its private subscription URL in your client.
+      </p>
+      <button id="close">Done</button>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

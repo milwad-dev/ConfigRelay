@@ -110,6 +110,9 @@ func execute(args []string, probe httpsProbe) error {
 }
 
 func executeWithTransport(args []string, probe httpsProbe, transport http.RoundTripper) error {
+	if len(args) > 0 && args[0] == "gui" {
+		return gui(args[1:], probe, transport)
+	}
 	if len(args) > 0 && args[0] == "serve" {
 		return serve(args[1:], probe, transport)
 	}

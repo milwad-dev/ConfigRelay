@@ -6,7 +6,31 @@
 2. Connection checks (implemented) — verify HTTPS through supported VLESS proxies and rank passing links by latency.
 3. Automated sources (implemented) — fetch subscriptions and public Telegram posts, track origins and preserve the last successful refresh.
 4. Client integration (implemented) — serve verified links over loopback, refresh automatically and package desktop releases.
-5. Desktop UI — source selection, test progress and import controls.
+5. Desktop UI (implemented) — select sources, monitor checks and copy or save verified links.
+
+## Desktop interface
+
+Run `./configrelay gui` on macOS or Linux, `.\configrelay.exe gui` on Windows,
+or `go run . gui` from the source directory. The binary includes the interface.
+It opens a Chrome, Chromium or Edge app window where available, with a default
+browser fallback. It uses a temporary port on 127.0.0.1 and a private session.
+Keep the terminal open while using it. Press Ctrl+C there to stop the server.
+
+1. Select names from `sources.txt` or specify a different list with
+   `./configrelay gui -input my-sources.txt`. Without a sources file, choose
+   **Add source** to enter an HTTPS subscription, public Telegram URL or pasted
+   VLESS links. **Load links from file** reads plain text up to 4 MiB.
+2. Choose the number of parallel checks and timeout, then **Run check**.
+   The interface fetches selected sources and shows live results for supported
+   links. Unsupported links are counted separately. Stop a check at any time.
+3. Use **Copy** for one server or **Copy links** for the whole ranked list.
+   Import from the clipboard in v2rayN and clear the clipboard afterward.
+   **Save file** downloads a private list of links as `verified.txt`.
+
+The interface keeps the last successful results in the current window if a
+check fails or stops. Reloading clears those results and any temporary sources.
+The GUI leaves your CLI exports and automatic subscription unchanged. For
+periodic client updates, see [Connect a desktop client](#connect-a-desktop-client).
 
 ## Usage
 

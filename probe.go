@@ -53,6 +53,8 @@ func (p httpsProbe) verify(ctx context.Context, u *url.URL) error {
 		return err
 	}
 	defer raw.Close()
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	defer stop()
 
 	deadline, _ := ctx.Deadline()
 	if err := raw.SetDeadline(deadline); err != nil {

@@ -59,6 +59,15 @@ type result struct {
 }
 
 func check(input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error) ([]byte, error) {
+	return checkWithProgress(context.Background(), input, timeout, concurrency, verify, nil)
+}
+
+type checkProgress struct {
+	Total, Unsupported int
+	Result             *result
+}
+
+func checkWithProgress(parent context.Context, input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress)) ([]byte, error) {
 	links, err := readLinks(input)
 	if err != nil {
 		return nil, err
@@ -72,27 +81,47 @@ func check(input io.Reader, timeout time.Duration, concurrency int, verify func(
 		}
 	}
 
+	var report sync.Mutex
+	if progress != nil {
+		progress(checkProgress{Total: len(results), Unsupported: len(links) - len(results)})
+	}
 	jobs := make(chan *result)
 	var workers sync.WaitGroup
 	for range min(concurrency, len(results)) {
 		workers.Go(func() {
 			for r := range jobs {
-				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				if parent.Err() != nil {
+					return
+				}
+				ctx, cancel := context.WithTimeout(parent, timeout)
 				start := time.Now()
 				err := verify(ctx, r.proxy)
 				r.elapsed = time.Since(start)
 				r.passed = err == nil && ctx.Err() == nil && r.elapsed < timeout
 				cancel()
+				if progress != nil {
+					report.Lock()
+					progress(checkProgress{Result: r})
+					report.Unlock()
+				}
 			}
 		})
 	}
 
+dispatch:
 	for i := range results {
-		jobs <- &results[i]
+		select {
+		case jobs <- &results[i]:
+		case <-parent.Done():
+			break dispatch
+		}
 	}
 	close(jobs)
 
 	workers.Wait()
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
 
 	sort.SliceStable(results, func(i, j int) bool { return results[i].elapsed < results[j].elapsed })
 	var output bytes.Buffer
