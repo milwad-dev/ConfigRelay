@@ -1,145 +1,142 @@
 # ConfigRelay
 
-## Desktop interface
+Find VLESS links that work from your network, rank them by latency, and import them into v2rayN or another compatible client.
 
-Run `./configrelay gui` on macOS or Linux, `.\configrelay.exe gui` on Windows,
-or `go run . gui` from the source directory. The binary includes the interface.
-It opens a Chrome, Chromium or Edge app window where available, with a default
-browser fallback. It uses a temporary port on 127.0.0.1 and a private session.
-Keep the terminal open while using it. Press Ctrl+C there to stop the server.
+ConfigRelay runs on macOS, Linux, and Windows. Use the desktop interface for a one-time check, the CLI for scripts, or a local subscription to keep your client up to date.
 
-1. Select names from `sources.txt` or specify a different list with
-   `./configrelay gui -input my-sources.txt`. Without a sources file, choose
-   **Add source** to enter an HTTPS subscription, public Telegram URL or pasted
-   VLESS links. **Load links from file** reads plain text up to 4 MiB.
-2. Choose the number of parallel checks and timeout, then **Run check**.
-   The interface fetches selected sources and shows live results for supported
-   links. Unsupported links are counted separately. Stop a check at any time.
-3. Use **Copy** for one server or **Copy links** for the whole ranked list.
-   Import from the clipboard in v2rayN and clear the clipboard afterward.
-   **Save file** downloads a private list of links as `verified.txt`.
+**Connectivity checks currently support VLESS over TCP with TLS.** You can still collect and deduplicate other VLESS links offline. [See supported options](#what-a-passing-check-means).
 
-The interface keeps the last successful results in the current window if a
-check fails or stops. Reloading clears those results and any temporary sources.
-The GUI leaves your CLI exports and automatic subscription unchanged. For
-periodic client updates, see [Connect a desktop client](#connect-a-desktop-client).
+## Quick start
 
-## Usage
+Extract the ZIP for your system from [GitHub Releases](https://github.com/milwad-dev/ConfigRelay/releases) if available, or [build from source](#build-from-source). Choose `arm64` for Apple silicon or other ARM64 devices and `amd64` for Intel or AMD x86-64 devices.
 
-Put one VLESS link per line in configs.txt. With Go 1.26.2 run
+Open a terminal in the folder containing the executable.
 
-    go run . run -input configs.txt -output relay.txt
+| Platform | Launch the desktop interface |
+| --- | --- |
+| macOS or Linux | `./configrelay gui` |
+| Windows PowerShell | `.\configrelay.exe gui` |
 
-Or run the binary with ./configrelay run (same defaults).
-Use - for stdin or stdout. After success, copy relay.txt into a client supporting VLESS clipboard import.
-On macOS use pbcopy < relay.txt.
+1. Choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
+2. Select the sources you trust and click **Run check**. Watch the progress or stop the check at any time.
+3. Choose **Copy links** to copy all passing links, fastest first, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
 
-Blank lines and # comments are skipped. A UUID, host and explicit port are required.
-Only labels are ignored when comparing links. The first label wins.
-Transport options pass through unchecked. Reachability and operator trust are unverified.
-Keep files private. A failed run preserves the previous export.
+The interface opens in a Chrome, Chromium, or Edge app window when available, with a browser fallback. It uses a private session on `127.0.0.1`. Keep the terminal open and press Ctrl+C there to stop the server.
 
-## Check connectivity
+A failed or stopped check leaves the previous results available in the window. Reloading clears those results and temporary sources. To reuse sources, create [a source list](#collect-from-subscriptions-and-telegram) or launch with `./configrelay gui -input my-sources.txt`.
 
-Run the online check directly on configs.txt or use the offline export as input.
+## Command reference
 
-    go run . check
-    ./configrelay check -input relay.txt -output verified.txt -timeout 10s -concurrency 4
-    ./configrelay check -input - -output - < configs.txt
+Examples below use macOS and Linux syntax. In PowerShell, replace `./configrelay` with `.\configrelay.exe`. Add `-help` after any command to see its options.
 
-The defaults are configs.txt, verified.txt, four simultaneous checks (range 1–128)
-and a 10-second deadline per link. The deadline starts when a worker takes the link.
-Only passing links are exported, fastest first. Timings and counts go to stderr.
-If processing fails or no links pass, the command exits unsuccessfully and leaves
-the previous export in place.
+| Command | Default input | Result |
+| --- | --- | --- |
+| `gui` | Optional `sources.txt` | Interactive checks, clipboard import, and downloads |
+| `run` | `configs.txt` | `relay.txt` with structurally valid, unique links |
+| `check` | `configs.txt` | `verified.txt` with passing links ranked by latency |
+| `refresh` | `sources.txt` | `collected.txt` with links and their origins |
+| `serve` | `sources.txt` | A private subscription that refreshes hourly |
 
-The built-in checker supports VLESS over TCP with `security=tls`. Use `type=tcp`,
-`type=raw` or omit the type. Optional parameters are `sni` (defaults to the proxy
-host), `encryption=none`, `headerType=none` and an empty `flow`. Other options,
-repeated parameters, WebSocket, gRPC, REALITY and Vision are counted as unsupported
-and skipped. The offline `run` command still passes transport options through.
+`run`, `check`, and `refresh` accept `-input -` for stdin and `-output -` for stdout. Diagnostics go to stderr. File exports replace the destination atomically only after success. If processing fails or no links qualify, the previous file stays intact.
 
-Each check connects to the proxy and sends an HTTPS GET through it to
-`https://connectivitycheck.gstatic.com/generate_204`. Both TLS certificates must
-validate. Only HTTP 204 passes. Redirects are never followed. Latency includes
-proxy connection setup, both TLS handshakes and receipt of the response headers.
-The proxy sees your IP, VLESS credential and destination. Use links you trust.
-A pass only confirms reachability from your network at the time of the check.
+### Check a local list
 
-## Refresh from online sources
+Put one VLESS URI per line in `configs.txt`. To test the links directly, run
 
-Create a private `sources.txt` with one unique name and HTTPS URL per line.
-Replace these examples with your own trusted sources. Names can contain letters,
-digits and internal hyphens. Blank lines and lines starting with `#` are ignored.
+```sh
+./configrelay check
+```
 
-    personal https://example.org/subscription
-    channel https://t.me/example_channel
-    single-post https://t.me/another_channel/123
+To clean up the list offline first, then test the exported links with custom settings, run
 
-Run a refresh once, then check the collected links. Using `&&` skips the check
-if the refresh fails.
+```sh
+./configrelay run -input configs.txt -output relay.txt
+./configrelay check -input relay.txt -output verified.txt -timeout 8s -concurrency 6
+```
 
-    go run . refresh && go run . check -input collected.txt
+Both commands skip blank lines and `#` comments. Each link needs a UUID, host, and explicit port. Links that differ only by their `#label` keep the first label. The offline `run` command preserves transport options without testing them.
 
-The default output is `collected.txt`. Each link is preceded by `# source`
-comments listing its source names and any public post URLs. The first label
-wins across sources. Both `run` and `check` ignore these comments. To export
-only the links or use custom paths, run either of these commands.
+By default, `check` runs four checks at a time (range 1–128). Each link gets 10 seconds starting when a worker picks it up.
 
-    ./configrelay refresh -input - -output - < sources.txt
-    ./configrelay refresh -input sources.txt -output collected.txt -timeout 20s
+### What a passing check means
 
-Subscriptions can be plain text with one URI per line or a Base64 encoding
-of that list (standard or URL-safe). Telegram channels use the latest public
-preview page. A post URL selects only that post. Private channels, history
-pagination and redirects are unsupported.
+ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.gstatic.com/generate_204`. Both TLS certificates must validate and the endpoint must return HTTP 204. The checker never follows redirects. Latency includes proxy setup, both TLS handshakes, and receipt of the response headers.
 
-Each refresh reads up to 64 sources in order, with a default timeout of 15 seconds
-per source, a 4 MiB limit per response and a 32 MiB total limit. Every source
-must return HTTP 200 and at least one structurally valid VLESS link. Otherwise
-the command exits unsuccessfully and preserves the previous file. Collection
-doesn't connect to the proxies. Keep subscription URLs and exported credentials
-private. The default source and output files are ignored by Git.
+| Result | Meaning |
+| --- | --- |
+| Passed | The endpoint was reachable through this proxy from your network at check time. |
+| Failed | A supported link timed out, failed to connect, or returned an unexpected response. |
+| Unsupported | The checker skipped the link because of its transport or options. |
 
-## Connect a desktop client
+The checker requires `security=tls`. Use `type=tcp`, `type=raw`, or omit the type. Optional settings include `sni` (defaults to the proxy host), `encryption=none`, `headerType=none`, and an empty `flow`. Repeated or unrecognized parameters, WebSocket, gRPC, REALITY, and Vision are unsupported.
 
-Configure `sources.txt` as above. From the same working directory each time, run
+### Collect from subscriptions and Telegram
 
-    ./configrelay serve
+Create a private `sources.txt` with one unique name and HTTPS URL per line. Replace these examples with your own trusted sources.
 
-The server listens only on 127.0.0.1. It collects and verifies links immediately,
-then waits one hour after each cycle before rereading the sources. Keep it running
-while the client updates. Stop with Ctrl+C. To customize the defaults, use
+```text
+personal https://example.org/subscription
+channel https://t.me/example_channel
+single-post https://t.me/another_channel/123
+```
 
-    ./configrelay serve -input sources.txt -port 17890 -interval 30m -source-timeout 15s -timeout 10s -concurrency 4
+Names can contain letters, digits, and internal hyphens. Blank lines and lines starting with `#` are ignored.
 
-### Set up v2rayN
+```sh
+./configrelay refresh && ./configrelay check -input collected.txt
+```
 
-1. Wait for `Verified subscription updated.` Copy the private URL from
-   `.configrelay/subscription.url`. On macOS, use `pbcopy < .configrelay/subscription.url`.
-2. In v2rayN's subscription group settings, add a group named ConfigRelay and
-   paste the URL. Save it and update that group directly, without a proxy.
-3. Enable periodic subscription updates in the client. ConfigRelay refreshes
-   the feed independently. The client sees new links on its next fetch.
+The second command runs only if collection succeeds. In `collected.txt`, each link has `# source` comments listing its origins. Both `run` and `check` ignore these comments. Use `./configrelay refresh -output -` for links alone.
 
-Clients that accept [Base64 subscriptions of VLESS links](https://github.com/2dust/v2rayN/wiki/Description-of-subscription)
-can use the same URL. Keep the URL private. Anyone on the device who has it can
-read the credentials. Use the same port and working directory to keep the URL
-stable. To rotate it, stop the server, move the URL file aside and restart.
+- **Subscriptions** can be plain text with one URI per line or a standard or URL-safe Base64 encoding of that list.
+- **Telegram** collection reads the latest public channel preview or a single specified post. Private channels and history pagination are unsupported.
+- **Refresh limits** are 64 sources, 4 MiB per response, and 32 MiB total. The default timeout is 15 seconds per source. Every source must return HTTP 200 and at least one structurally valid VLESS link. Redirects are skipped and cause the refresh to fail.
 
-Only passing links are served, fastest first. Failed cycles leave the last
-successful list available, including across restarts. Until the first success
-the server returns HTTP 503. The private cache is `.configrelay/verified.txt`.
-Use a separate working directory per feed to avoid sharing cached links.
-The standalone `verified.txt` and `collected.txt` exports are left untouched.
+### Connect a desktop client
 
-## Release builds
+To keep a client updated automatically, configure `sources.txt` and start the local subscription server from the same working directory each time.
 
-Run `bash scripts/release.sh` from the repository root with Go, zip and shasum
-installed. It writes six ZIP archives to `dist/` for macOS (darwin), Linux and
-Windows on amd64 and arm64. Each contains the CLI and this README. Verify the
-archives from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+```sh
+./configrelay serve
+```
 
-Pushing a version tag matching `v*` triggers the GitHub Actions release workflow.
-It runs race tests and vet before publishing the unsigned archives and checksums
-to GitHub Releases.
+1. Wait for `Verified subscription updated.` Copy the private URL from `.configrelay/subscription.url`. On macOS, use `pbcopy < .configrelay/subscription.url`.
+2. In v2rayN, create a subscription group, paste the URL, and update that group directly without a proxy. Other clients that accept [Base64 subscriptions of VLESS links](https://github.com/2dust/v2rayN/wiki/Description-of-subscription) can use the same URL.
+3. Enable periodic updates in the client. ConfigRelay refreshes the feed independently. The client sees new links on its next fetch.
+
+The server listens on `127.0.0.1:17890`. It checks links immediately and waits one hour after each cycle. Keep it running while the client updates. Press Ctrl+C to stop. To refresh every 30 minutes instead, use
+
+```sh
+./configrelay serve -interval 30m -source-timeout 15s -timeout 10s -concurrency 4
+```
+
+Until the first success, the server returns HTTP 503. After that, failed cycles keep the last successful list available across restarts in `.configrelay/verified.txt`. The GUI and standalone CLI exports are independent of this cache. Use a separate working directory per feed.
+
+## Privacy
+
+- A passing check cannot establish operator trust. The proxy sees your IP address, VLESS credential, and test destination.
+- Keep source URLs, exported files, and clipboard contents private. The repository ignores the default data files and `.configrelay/`. Protect custom filenames separately.
+- Anyone on the device with the private subscription URL can read the credentials. To rotate the URL, stop the server, move `.configrelay/subscription.url` aside, restart, and update your client.
+
+## Build from source
+
+Use Go 1.26.2 as declared in `go.mod`. From the repository root, run
+
+```sh
+go build -o configrelay .
+./configrelay gui
+```
+
+On Windows, build with `go build -o configrelay.exe .`. You can also launch directly from source on any platform with `go run . gui`.
+
+### Tests and releases
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six ZIP archives in `dist/` for macOS, Linux, and Windows on amd64 and arm64. Verify them from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+
+Pushing a tag matching `v*` triggers the GitHub Actions workflow. It runs race tests and vet before publishing unsigned archives and checksums to GitHub Releases.
