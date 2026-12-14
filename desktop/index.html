@@ -102,6 +102,30 @@
           </fieldset>
         </div>
         <div>
+          <section id="schedule">
+            <div class="line"><h2>Refresh schedule</h2><span id="state">Manual</span></div>
+            <fieldset id="preferences" disabled>
+              <label>Refresh<select id="mode">
+                <option value="manual">Manual</option>
+                <option value="window">While open</option>
+                <option value="background">In background</option>
+              </select></label>
+              <label id="interval" hidden>Every (minutes)<input id="minutes" type="number" min="1" max="10080" required value="60" /></label>
+              <p id="scheduleInfo"></p>
+              <p class="hint">Saving stores source URLs, pasted links, file contents and check settings on this device in plain text.</p>
+              <div class="actions">
+                <button id="forget" class="link">Forget settings</button>
+                <button id="persist">Save settings</button>
+              </div>
+            </fieldset>
+            <div id="background" hidden>
+              <p id="serviceInfo" role="status"></p>
+              <div class="actions">
+                <button id="subscription">Copy subscription URL</button>
+                <button id="stopService">Stop service</button>
+              </div>
+            </div>
+          </section>
           <section>
             <div class="line">
               <h2>Check progress</h2>
@@ -192,7 +216,7 @@
           ></textarea>
         </label>
         <p>Telegram channels include the latest 10 public messages. Use a post URL for a single message.</p>
-        <p>Added sources stay in this window until you reload or close it.</p>
+        <p>Choose Save settings to keep added sources after closing this window.</p>
         <p id="problem" role="alert"></p>
         <div class="actions">
           <button type="button" id="cancel">Cancel</button
@@ -214,8 +238,8 @@
         </li>
       </ol>
       <p>
-        For automatic updates, run <code>configrelay serve</code> with your
-        sources file and add its private subscription URL in your client.
+        For automatic updates, select In background, save and start the service,
+        then copy the private subscription URL into your client.
       </p>
       <button id="close">Done</button>
     </dialog>

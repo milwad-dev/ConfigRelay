@@ -2,7 +2,7 @@
 
 Find VLESS links that work from your network, rank them by latency, and import them into v2rayN or another compatible client.
 
-ConfigRelay runs on macOS, Linux, and Windows. Use the desktop interface for a one-time check, the CLI for scripts, or a local subscription to keep your client up to date.
+ConfigRelay runs on macOS, Linux, and Windows. Use the desktop interface for manual or scheduled checks, the CLI for scripts, or a local subscription to keep your client up to date.
 
 The checker includes [Xray-core](https://github.com/XTLS/Xray-core/tree/eef6e63bc16d) for encrypted VLESS, XHTTP, WebSocket, gRPC, REALITY and Vision. No separate Xray installation is required. [See supported combinations](#supported-vless-options).
 
@@ -23,7 +23,31 @@ Open a terminal in the folder containing the executable.
 
 The interface opens in a Chrome, Chromium, or Edge app window when available, with a browser fallback. It uses a private session on `127.0.0.1`. Keep the terminal open and press Ctrl+C there to stop the server.
 
-A failed or stopped check leaves the previous results available in the window. Reloading clears those results and temporary sources. To reuse sources, create [a source list](#collect-from-subscriptions-and-telegram) or launch with `./configrelay gui -input my-sources.txt`.
+A failed or stopped check leaves the previous results available in the window. Reloading clears those results and unsaved edits. You can also load [a source list](#collect-from-subscriptions-and-telegram) with `./configrelay gui -input my-sources.txt`.
+
+### Save sources and schedule checks
+
+Choose sources and check settings, then use **Refresh schedule**. Saving explicitly stores the current selection, URLs, pasted links, imported file contents, transport, ranking, plaintext permission, concurrency, timeout and interval. The interval defaults to 60 minutes and accepts 1–10,080 minutes. Each interval starts after the previous check finishes.
+
+| Mode | What happens when you save |
+| --- | --- |
+| Manual | Restore your settings next time. Use **Run check** when needed. |
+| While open | Run immediately, repeat while the window stays open and run again on reopening. Editing pauses automatic checks until you save. Browser timers can be delayed in inactive windows. |
+| In background | **Save and start service** runs a separate process that refreshes a private subscription even after the GUI closes. Use **Copy subscription URL** in the schedule panel and add it to your client. |
+
+The background service runs immediately and then on schedule until stopped, logout or restart. It does not install a login item. Use **Stop service** before changing saved settings. Manual checks in the GUI only update its results table. The service uses the saved snapshot independently, including URLs resolved from named sources at save time. Reopen the GUI with the same source file to restore those names. Save again to update the snapshot after editing the file.
+
+You can also manage the saved profile from the CLI. Use a built binary for background runs so Xray workers can still launch after closing the GUI.
+
+```sh
+./configrelay service start
+./configrelay service status
+./configrelay service stop
+```
+
+`service run` runs in the foreground for a process supervisor. The service needs a saved selection with **While open** disabled. It binds to `127.0.0.1:17891` and serves a Base64 subscription on a private path. Before the first success it returns HTTP 503. Failed cycles and restarts retain the last successful list. The existing `serve` command uses its own files and port.
+
+**Local storage contains plaintext credentials.** ConfigRelay stores `settings.json` in the current user's configuration directory under `ConfigRelay/desktop`. On macOS this is `~/Library/Application Support/ConfigRelay/desktop`, on Linux it is typically `~/.config/ConfigRelay/desktop`, and on Windows it is under `%AppData%\ConfigRelay\desktop`. **Forget settings** removes the saved profile and leaves the current window unchanged. The separate `background` folder contains the subscription URL, control token and last verified list. To clear that cache and rotate the URL, stop the service and move the folder aside.
 
 ## Command reference
 
@@ -36,6 +60,7 @@ Examples below use macOS and Linux syntax. In PowerShell, replace `./configrelay
 | `check` | `configs.txt` | `verified.txt` with passing links ranked by latency |
 | `refresh` | `sources.txt` | `collected.txt` with links and their origins |
 | `serve` | `sources.txt` | A private subscription that refreshes hourly |
+| `service` | Saved desktop settings | Start, inspect or stop the background subscription |
 
 `run`, `check`, and `refresh` accept `-input -` for stdin and `-output -` for stdout. Diagnostics go to stderr. File exports replace the destination atomically only after success. If processing fails or no links qualify, the previous file stays intact.
 

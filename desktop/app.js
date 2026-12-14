@@ -11,6 +11,124 @@ let sources = [],
   passed = 0,
   failed = 0,
   timer;
+let saved, running = false, auto = false, pending = false, nextTimer, statusTimer, subscriptionURL;
+function scheduleInfo() {
+  const mode = $("mode").value;
+  $("interval").hidden = mode === "manual";
+  $("persist").textContent = mode === "background" ? "Save and start service" : "Save settings";
+  $("scheduleInfo").textContent = {
+    manual: "Run checks on demand.",
+    window: "Run now and on reopening. Repeat after each check while this window is open.",
+    background: "Keep a private subscription up to date after this window closes. Runs until stopped or the computer restarts.",
+  }[mode];
+}
+function changed() {
+  if (!auto) return;
+  auto = false;
+  clearTimeout(nextTimer);
+  $("state").textContent = "Paused · save changes";
+}
+function scheduleNext(immediate = false) {
+  clearTimeout(nextTimer);
+  if (!auto || controller || running || pending) return;
+  const delay = immediate ? 0 : saved.Minutes * 60000;
+  $("state").textContent = immediate ? "Starting" : "Next " + new Date(Date.now() + delay).toLocaleTimeString();
+  nextTimer = setTimeout(() => {
+    if (auto && !controller && !pending && !running) $("run").click();
+  }, delay);
+}
+function options() {
+  return {
+    Timeout: +$("timeout").value,
+    Transport: $("transport").value,
+    AllowPlaintext: $("plaintext").checked,
+    Reliability: $("ranking").value === "reliable",
+    Concurrency: +$("workers").value,
+  };
+}
+async function api(path, method = "GET", data) {
+  const response = await fetch("/api/" + path, {
+    method, headers: { ...headers, "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  if (!response.ok) throw Error((await response.text()).trim());
+  return response.status === 204 ? null : response.json();
+}
+function backgroundStatus(status) {
+  clearTimeout(statusTimer);
+  running = status.Running;
+  subscriptionURL = status.URL;
+  $("background").hidden = !running;
+  $("preferences").hidden = running;
+  if (running) {
+    auto = false;
+    clearTimeout(nextTimer);
+    $("state").textContent = status.Checking ? "Refreshing" : "Background";
+    const last = status.Passed ? status.Passed + " verified · " + new Date(status.Last).toLocaleString() : "No verified links yet";
+    $("serviceInfo").textContent = (status.Failed ? "Refresh failed. " : "") + last +
+      (status.Checking ? "" : " · Next " + new Date(status.Next).toLocaleTimeString()) +
+      ". The service uses saved settings. Stop it to save changes.";
+    statusTimer = setTimeout(pollService, 5000);
+  } else if (!auto) $("state").textContent = "Manual";
+}
+async function pollService() {
+  try {
+    const status = await api("service/status", "POST");
+    if (!pending) backgroundStatus(status);
+  } catch {
+    $("state").textContent = "Status unavailable";
+    statusTimer = setTimeout(pollService, 5000);
+  }
+}
+async function settingsAction(action) {
+  if (controller || pending) return;
+  if (action === "save") {
+    for (const id of ["timeout", "workers", "minutes"])
+      if (!$(id).reportValidity()) return;
+    if ($("mode").value !== "manual" && !sources.some(s => s.selected))
+      return notice("Select a source before scheduling checks.");
+  }
+  pending = true;
+  sync();
+  notice("");
+  try {
+    if (action === "stop") {
+      backgroundStatus(await api("service/stop", "POST"));
+      toast("Background service stopped.");
+    } else if (action === "forget") {
+      await api("settings", "DELETE");
+      changed();
+      saved = null;
+      $("mode").value = "manual";
+      scheduleInfo();
+      $("state").textContent = "Manual";
+      toast("Saved settings removed. Current sources stay in this window.");
+    } else {
+      const state = { ...options(), Sources: sources, Minutes: +$("minutes").value, Auto: $("mode").value === "window" };
+      await api("settings", "PUT", state);
+      saved = state;
+      auto = state.Auto;
+      $("state").textContent = "Manual";
+      if ($("mode").value === "background")
+        backgroundStatus(await api("service/start", "POST"));
+      toast(running ? "Background service started." : "Sources and settings saved.");
+    }
+  } catch (err) {
+    notice(err.message);
+    if (running) statusTimer = setTimeout(pollService, 1000);
+  } finally {
+    pending = false;
+    sync();
+    scheduleNext(true);
+  }
+}
+$("mode").onchange = scheduleInfo;
+$("preferences").oninput = changed;
+$("controls").oninput = changed;
+$("persist").onclick = () => settingsAction("save");
+$("forget").onclick = () => settingsAction("forget");
+$("stopService").onclick = () => settingsAction("stop");
+$("subscription").onclick = () => copy(subscriptionURL);
 function notice(text) {
   $("notice").hidden = !text;
   $("notice").textContent = text;
@@ -23,7 +141,10 @@ function toast(text) {
 }
 function sync() {
   const any = sources.some((s) => s.selected);
-  $("run").disabled = !controller && !any;
+  $("run").disabled = pending || (!controller && !any);
+  $("controls").disabled = $("preferences").disabled = pending || !!controller;
+  $("forget").disabled = !saved;
+  $("stopService").disabled = pending || !!controller;
   $("all").hidden = sources.length < 2;
   $("all").textContent = sources.every((s) => s.selected)
     ? "Clear all"
@@ -49,6 +170,7 @@ function render() {
       remove.setAttribute("aria-label", "Remove " + s.title);
       remove.onclick = (e) => {
         e.preventDefault();
+        changed();
         sources = sources.filter((x) => x !== s);
         render();
       };
@@ -59,6 +181,7 @@ function render() {
   sync();
 }
 $("all").onclick = () => {
+  changed();
   const value = !sources.every((s) => s.selected);
   sources.forEach((s) => (s.selected = value));
   render();
@@ -77,6 +200,7 @@ $("type").onchange = () => {
 function addLinks(text, title) {
   if (!/^\s*vless\\?:\/\//im.test(text))
     throw Error("Include at least one VLESS link.");
+  changed();
   sources.push({ title, links: text, selected: true });
   render();
 }
@@ -95,6 +219,7 @@ $("form").onsubmit = (e) => {
         /\s/.test(address)
       )
         throw Error();
+      changed();
       sources.push({
         title: u.hostname === "t.me" ? u.host + u.pathname : u.host + " · " + (sources.length + 1),
         address,
@@ -222,14 +347,12 @@ $("run").onclick = async () => {
       .map((s) => s.links)
       .filter(Boolean)
       .join("\n"),
-    timeout: +$("timeout").value,
-    transport: $("transport").value,
-    allowPlaintext: $("plaintext").checked,
-    reliability: $("ranking").value === "reliable",
-    concurrency: +$("workers").value,
+    ...options(),
   });
   controller = new AbortController();
-  $("controls").disabled = true;
+  clearTimeout(nextTimer);
+  if (auto) $("state").textContent = "Refreshing";
+  sync();
   $("run").textContent = "Stop check";
   $("run").className = "primary stop";
   if (rows.length)
@@ -268,19 +391,38 @@ $("run").onclick = async () => {
     $("run").className = "primary";
     $("run").textContent = "Run check";
     sync();
+    scheduleNext();
   }
 };
 async function init() {
   try {
-    const res = await fetch("/api/sources", { headers });
-    if (!res.ok) throw Error();
-    sources = (await res.json()).map((name) => ({
+    const names = await api("sources");
+    saved = await api("settings").catch(err => { notice(err.message); return null; });
+    const items = saved?.Sources || [];
+    sources = names.map((name) => ({
       title: name,
       name,
-      selected: true,
+      selected: items.find(s => s.name === name)?.selected ?? !saved,
     }));
-    $("controls").disabled = false;
+    sources.push(...items.filter(s => !s.name));
+    if (saved) {
+      $("timeout").value = saved.Timeout;
+      $("workers").value = saved.Concurrency;
+      $("ranking").value = saved.Reliability ? "reliable" : "speed";
+      $("transport").value = saved.Transport;
+      $("plaintext").checked = saved.AllowPlaintext;
+      $("minutes").value = saved.Minutes;
+      $("mode").value = saved.Auto ? "window" : "manual";
+      auto = saved.Auto;
+      if (items.some(s => s.name && s.selected && !names.includes(s.name))) {
+        auto = false;
+        notice("A saved source is missing from the source file. Review your selection before scheduling.");
+      }
+    }
+    scheduleInfo();
+    await pollService();
     render();
+    scheduleNext(true);
   } catch {
     notice("Session unavailable. Restart configrelay gui.");
   }

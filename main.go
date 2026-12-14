@@ -72,6 +72,10 @@ func linkKey(link string) string {
 }
 
 func readLinks(input io.Reader) ([]string, error) {
+	return scanLinks(input, os.Stderr)
+}
+
+func scanLinks(input io.Reader, diagnostics io.Writer) ([]string, error) {
 	scanner := bufio.NewScanner(input)
 	seen := map[string]bool{}
 	var links []string
@@ -97,7 +101,7 @@ func readLinks(input io.Reader) ([]string, error) {
 		return nil, err
 	}
 
-	fmt.Fprintf(os.Stderr, "%d structurally valid, %d rejected, %d duplicates.\n", len(links), rejected, duplicates)
+	fmt.Fprintf(diagnostics, "%d structurally valid, %d rejected, %d duplicates.\n", len(links), rejected, duplicates)
 	if len(links) == 0 {
 		return nil, errors.New("no usable VLESS links")
 	}
@@ -125,6 +129,9 @@ func execute(args []string, probe httpsProbe) error {
 }
 
 func executeWithTransport(args []string, probe httpsProbe, transport http.RoundTripper) error {
+	if len(args) > 0 && args[0] == "service" {
+		return service(args[1:], probe, transport)
+	}
 	if len(args) > 0 && args[0] == "gui" {
 		return gui(args[1:], probe, transport)
 	}

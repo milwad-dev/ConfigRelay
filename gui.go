@@ -28,6 +28,7 @@ import (
 var desktopFiles embed.FS
 
 type desktop struct {
+	dir         string
 	host, token string
 	sources     []source
 	transport   http.RoundTripper
@@ -101,6 +102,10 @@ func (d *desktop) handler() http.Handler {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/settings", "PUT /api/settings", "DELETE /api/settings":
+			d.settings(w, r)
+		case "POST /api/service/status", "POST /api/service/start", "POST /api/service/stop":
+			d.serviceAPI(w, r)
 		case "GET /api/sources":
 			names := make([]string, 0, len(d.sources))
 			for _, src := range d.sources {
@@ -114,6 +119,19 @@ func (d *desktop) handler() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+}
+
+func (d *desktop) input(ctx context.Context, s selection, sources []source, progress func(int)) (io.Reader, error) {
+	var input bytes.Buffer
+	if len(sources) > 0 {
+		data, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, progress)
+		if err != nil {
+			return nil, err
+		}
+		input.Write(data)
+	}
+	input.WriteString(s.Links)
+	return &input, nil
 }
 
 func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
@@ -142,25 +160,20 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
-	var input bytes.Buffer
-	if len(sources) > 0 {
-		links, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, func(i int) {
-			send(map[string]int{"source": i + 1, "count": len(sources)})
-		})
-		if err != nil {
-			send(map[string]string{"error": err.Error()})
-			return
-		}
-		input.Write(links)
+	input, err := d.input(ctx, s, sources, func(i int) {
+		send(map[string]int{"source": i + 1, "count": len(sources)})
+	})
+	if err != nil {
+		send(map[string]string{"error": err.Error()})
+		return
 	}
-	input.WriteString(s.Links)
 	type row struct {
 		Host, Link, Transport string
 		MS                    int64
 		Successes             int
 	}
 	byLink := map[string]row{}
-	data, err := s.run(ctx, &input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
+	data, err := s.run(ctx, input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
 		if p.Result == nil {
 			send(map[string]any{"total": p.Total, "unsupported": p.Unsupported, "reasons": p.Reasons, "filtered": p.Filtered})
 			return
@@ -237,7 +250,11 @@ func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
 			return err
 		}
 	}
-	d := desktop{token: rand.Text(), transport: transport, verify: probe.verify}
+	dir, err := profileDir()
+	if err != nil {
+		return err
+	}
+	d := desktop{dir: dir, token: rand.Text(), transport: transport, verify: probe.verify}
 	if input != nil {
 		sources, err := parseSources(input)
 		if err != nil {
