@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -77,7 +78,18 @@ func fetch(ctx context.Context, client *http.Client, address string) ([]byte, er
 	resp, err := client.Do(req)
 	if err != nil {
 		// HTTP errors can contain the full subscription URL.
-		return nil, errors.New("request failed or timed out")
+		var networkError net.Error
+		var dnsError *net.DNSError
+		switch {
+		case errors.Is(err, context.Canceled):
+			return nil, context.Canceled
+		case errors.As(err, &networkError) && networkError.Timeout():
+			return nil, errors.New("source request timed out")
+		case errors.As(err, &dnsError):
+			return nil, errors.New("source DNS lookup failed")
+		default:
+			return nil, errors.New("source request failed")
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -127,6 +139,7 @@ func refresh(input io.Reader, transport http.RoundTripper, timeout time.Duration
 
 func collectSources(ctx context.Context, sources []source, transport http.RoundTripper, timeout time.Duration, annotate bool, progress func(int)) ([]byte, error) {
 	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var telegramClient *http.Client
 	var links []*collectedLink
 	index := map[string]*collectedLink{}
 	total := 0
@@ -137,8 +150,21 @@ func collectSources(ctx context.Context, sources []source, transport http.RoundT
 		if progress != nil {
 			progress(i)
 		}
-		body, err := fetch(ctx, client, s.address)
+		current := client
+		if s.channel != "" {
+			if telegramClient == nil {
+				telegramClient = telegramHTTPClient(client)
+				if telegramClient != client {
+					defer telegramClient.CloseIdleConnections()
+				}
+			}
+			current = telegramClient
+		}
+		body, err := fetch(ctx, current, s.address)
 		if err != nil {
+			if s.channel != "" {
+				return nil, fmt.Errorf("source %d: Telegram preview: %w. Check access to t.me and your proxy settings", i+1, err)
+			}
 			return nil, fmt.Errorf("source %d: %w", i+1, err)
 		}
 

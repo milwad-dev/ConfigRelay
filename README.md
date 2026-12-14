@@ -115,6 +115,7 @@ The second command runs only if collection succeeds. In `collected.txt`, each li
 
 - **Subscriptions** can be plain text with one URI per line or a standard or URL-safe Base64 encoding of that list.
 - **Telegram** collection reads the latest public channel preview or a single specified post. Private channels and history pagination are unsupported.
+- If Telegram times out, check that you can open `https://t.me/s/CHANNEL` in a browser. On macOS, ConfigRelay automatically uses an enabled loopback Secure Web Proxy or SOCKS proxy for Telegram previews. `HTTPS_PROXY` takes precedence and `NO_PROXY` exclusions apply. Other subscriptions and VLESS checks keep their existing network settings.
 - **Refresh limits** are 64 sources, 4 MiB per response, and 32 MiB total. The default timeout is 15 seconds per source. Every source must return HTTP 200 and at least one structurally valid VLESS link. Redirects are skipped and cause the refresh to fail.
 
 ### Connect a desktop client

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -111,5 +112,34 @@ func TestSourceValidation(t *testing.T) {
 	sources, err := parseSources(strings.NewReader("feed https://t.me/TestFeed"))
 	if err != nil || sources[0].address != "https://t.me/s/TestFeed" {
 		t.Fatal("channel preview URL incorrect")
+	}
+}
+
+func TestLocalTelegramProxy(t *testing.T) {
+	const secure = "  HTTPSEnable : 1\n  HTTPSProxy : 127.0.0.1\n  HTTPSPort : 10808\n"
+	const socks = "SOCKSEnable : 1\nSOCKSProxy : ::1\nSOCKSPort : 1080\n"
+	for _, tc := range []struct{ settings, want string }{
+		{secure + socks, "http://127.0.0.1:10808"},
+		{socks, "socks5://[::1]:1080"},
+		{strings.Replace(secure, "Enable : 1", "Enable : 0", 1), ""},
+		{strings.Replace(secure, "10808", "65536", 1), ""},
+		{strings.Replace(secure, "127.0.0.1", "remote.example", 1), ""},
+	} {
+		if got := localTelegramProxy(tc.settings); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestTelegramTimeout(t *testing.T) {
+	transport := fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != "https://t.me/s/TestFeed" {
+			t.Fatal("wrong preview URL")
+		}
+		return nil, context.DeadlineExceeded
+	})
+	_, err := refresh(strings.NewReader("feed https://t.me/TestFeed"), transport, time.Second, false)
+	if err == nil || !strings.Contains(err.Error(), "Telegram preview: source request timed out") || strings.Contains(err.Error(), "TestFeed") {
+		t.Fatal("missing or unsafe Telegram timeout diagnostic")
 	}
 }
