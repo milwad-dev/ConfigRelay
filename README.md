@@ -1,13 +1,5 @@
 # ConfigRelay
 
-## Roadmap
-
-1. Local CLI (implemented) — validate VLESS link structure, deduplicate and export for clipboard import.
-2. Connection checks (implemented) — verify HTTPS through supported VLESS proxies and rank passing links by latency.
-3. Automated sources (implemented) — fetch subscriptions and public Telegram posts, track origins and preserve the last successful refresh.
-4. Client integration (implemented) — serve verified links over loopback, refresh automatically and package desktop releases.
-5. Desktop UI (implemented) — select sources, monitor checks and copy or save verified links.
-
 ## Desktop interface
 
 Run `./configrelay gui` on macOS or Linux, `.\configrelay.exe gui` on Windows,
