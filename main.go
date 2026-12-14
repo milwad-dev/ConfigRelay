@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var uuid = regexp.MustCompile("(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
@@ -51,10 +51,10 @@ func valid(link string) bool {
 	return err == nil
 }
 
-func collect(input io.Reader) ([]byte, error) {
+func readLinks(input io.Reader) ([]string, error) {
 	scanner := bufio.NewScanner(input)
 	seen := map[string]bool{}
-	var output bytes.Buffer
+	var links []string
 	rejected, duplicates := 0, 0
 	for scanner.Scan() {
 		link := strings.TrimSpace(scanner.Text())
@@ -71,33 +71,57 @@ func collect(input io.Reader) ([]byte, error) {
 			continue
 		}
 		seen[key] = true
-		fmt.Fprintln(&output, link)
+		links = append(links, link)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
 
-	fmt.Fprintf(os.Stderr, "%d structurally valid, %d rejected, %d duplicates. Connectivity untested.\n", len(seen), rejected, duplicates)
-	if output.Len() == 0 {
+	fmt.Fprintf(os.Stderr, "%d structurally valid, %d rejected, %d duplicates.\n", len(links), rejected, duplicates)
+	if len(links) == 0 {
 		return nil, errors.New("no usable VLESS links")
 	}
 
-	return output.Bytes(), nil
+	return links, nil
+}
+
+func collect(input io.Reader) ([]byte, error) {
+	links, err := readLinks(input)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintln(os.Stderr, "Connectivity untested.")
+	return []byte(strings.Join(links, "\n") + "\n"), nil
 }
 
 func run() error {
-	flags := flag.NewFlagSet("configrelay run", flag.ContinueOnError)
-	source := flags.String("input", "configs.txt", "input file or - for stdin")
-	target := flags.String("output", "relay.txt", "output file or - for stdout")
-	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "run" {
+	return execute(os.Args[1:], defaultProbe)
+}
+
+func execute(args []string, probe httpsProbe) error {
+	command, output := "run", "relay.txt"
+	if len(args) > 0 && (args[0] == "run" || args[0] == "check") {
+		command = args[0]
 		args = args[1:]
 	}
+	flags := flag.NewFlagSet("configrelay "+command, flag.ContinueOnError)
+	var timeout time.Duration
+	var concurrency int
+	if command == "check" {
+		output = "verified.txt"
+		flags.DurationVar(&timeout, "timeout", 10*time.Second, "deadline per link")
+		flags.IntVar(&concurrency, "concurrency", 4, "maximum parallel checks (1-128)")
+	}
+	source := flags.String("input", "configs.txt", "input file or - for stdin")
+	target := flags.String("output", output, "output file or - for stdout")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return errors.New("usage: configrelay run [-input file] [-output file]")
+		return fmt.Errorf("unexpected argument, see configrelay %s -help", command)
+	}
+	if command == "check" && (timeout <= 0 || concurrency < 1 || concurrency > 128) {
+		return errors.New("timeout must be positive and concurrency must be between 1 and 128")
 	}
 
 	input := os.Stdin
@@ -119,7 +143,13 @@ func run() error {
 		}
 	}
 
-	data, err := collect(input)
+	var data []byte
+	var err error
+	if command == "check" {
+		data, err = check(input, timeout, concurrency, probe.verify)
+	} else {
+		data, err = collect(input)
+	}
 	if err != nil {
 		return err
 	}
