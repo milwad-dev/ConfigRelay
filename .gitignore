@@ -1,0 +1,44 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the Go coverage tool
+*.out
+
+# Go workspace file
+go.work
+
+# IDE
+.idea/
+
+# Environment
+.env
+.env.*
+
+# Miscellaneous
+todo.txt
+.DS_Store
+
+# Logs
+logs/*.log
+
+# Claude Code
+.claude/
+
+# Air hot reload build directory
+tmp/
+
+# Storage
+/storage/
+
+# Build
+/configrelay
+/configrelay.exe
+/configs.txt
+/relay.txt
