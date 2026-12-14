@@ -21,6 +21,10 @@ type httpsProbe struct {
 
 var defaultProbe = httpsProbe{host: "connectivitycheck.gstatic.com"}
 
+const alternateHost = "www.gstatic.com"
+
+type alternateEndpoint struct{}
+
 // Read the VLESS response prefix lazily. The proxy may wait for the
 // destination's TLS handshake before forwarding its first response.
 type tunnel struct {
@@ -47,6 +51,16 @@ func (t *tunnel) Read(p []byte) (int, error) {
 }
 
 func (p httpsProbe) verify(ctx context.Context, u *url.URL) error {
+	if ctx.Value(alternateEndpoint{}) == true && p.host == defaultProbe.host {
+		p.host = alternateHost
+	}
+	profile, reason := parseTransport(u)
+	if reason != "" {
+		return errors.New(reason)
+	}
+	if profile.worker {
+		return p.worker(ctx, u)
+	}
 	var dialer net.Dialer
 	raw, err := dialer.DialContext(ctx, "tcp", u.Host)
 	if err != nil {
@@ -61,13 +75,8 @@ func (p httpsProbe) verify(ctx context.Context, u *url.URL) error {
 		return err
 	}
 
-	sni := u.Query().Get("sni")
-	if sni == "" {
-		sni = u.Hostname()
-	}
-
-	proxy := tls.Client(raw, &tls.Config{ServerName: sni, RootCAs: p.roots, MinVersion: tls.VersionTLS12})
-	if err := proxy.HandshakeContext(ctx); err != nil {
+	proxy, err := profile.connect(ctx, raw, p.roots)
+	if err != nil {
 		return err
 	}
 
@@ -83,7 +92,11 @@ func (p httpsProbe) verify(ctx context.Context, u *url.URL) error {
 		return err
 	}
 
-	dest := tls.Client(&tunnel{Conn: proxy}, &tls.Config{ServerName: p.host, RootCAs: p.roots, MinVersion: tls.VersionTLS12})
+	return p.request(ctx, &tunnel{Conn: proxy})
+}
+
+func (p httpsProbe) request(ctx context.Context, conn net.Conn) error {
+	dest := tls.Client(conn, &tls.Config{ServerName: p.host, RootCAs: p.roots, MinVersion: tls.VersionTLS12})
 	if err := dest.HandshakeContext(ctx); err != nil {
 		return err
 	}

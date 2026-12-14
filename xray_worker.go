@@ -1,0 +1,215 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/xtls/xray-core/app/dispatcher"
+	"github.com/xtls/xray-core/app/proxyman"
+	_ "github.com/xtls/xray-core/app/proxyman/outbound"
+	xnet "github.com/xtls/xray-core/common/net"
+	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/proxy/vless"
+	"github.com/xtls/xray-core/proxy/vless/outbound"
+	"github.com/xtls/xray-core/transport/internet"
+	"github.com/xtls/xray-core/transport/internet/grpc"
+	"github.com/xtls/xray-core/transport/internet/reality"
+	"github.com/xtls/xray-core/transport/internet/tcp"
+	xtls "github.com/xtls/xray-core/transport/internet/tls"
+	"github.com/xtls/xray-core/transport/internet/websocket"
+)
+
+// Full Xray instances share a process-wide dialer and gRPC connection pool.
+// Isolate each one in this executable, with a private stdin pipe and no inbound.
+type workerInput struct {
+	Link, Host string
+	Deadline   time.Time
+}
+
+func (p httpsProbe) worker(ctx context.Context, u *url.URL) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	deadline, _ := ctx.Deadline()
+	data, err := json.Marshal(workerInput{u.String(), p.host, deadline})
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, exe, "internal-xray-check")
+	cmd.Stdin = strings.NewReader(string(data))
+	return cmd.Run()
+}
+
+func runXrayWorker(input io.Reader) bool {
+	var job workerInput
+	if json.NewDecoder(io.LimitReader(input, 256<<10)).Decode(&job) != nil || !valid(job.Link) || (job.Host != defaultProbe.host && job.Host != alternateHost) || !job.Deadline.After(time.Now()) {
+		return false
+	}
+	u, _ := url.Parse(job.Link)
+	config, reason := xrayConfig(u)
+	if reason != "" {
+		return false
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), job.Deadline)
+	defer cancel()
+	return (httpsProbe{host: job.Host}).throughXray(ctx, config) == nil
+}
+
+func (p httpsProbe) throughXray(ctx context.Context, config *core.Config) error {
+	instance, err := core.NewWithContext(ctx, config)
+	if err != nil {
+		return err
+	}
+	defer instance.Close()
+	if err := instance.Start(); err != nil {
+		return err
+	}
+	conn, err := core.Dial(ctx, instance, xnet.TCPDestination(xnet.DomainAddress(p.host), 443))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	return p.request(ctx, conn)
+}
+
+// Construct only typed client settings. Never accept arbitrary Xray JSON,
+// file paths, listeners or routing instructions from a subscription.
+func xrayConfig(u *url.URL) (*core.Config, string) {
+	q := u.Query()
+	network := q.Get("type")
+	if network == "" || network == "raw" {
+		network = "tcp"
+	}
+	if network == "ws" {
+		network = "websocket"
+	}
+	for key, values := range q {
+		if len(values) != 1 || strings.ContainsAny(values[0], "\r\n\x00") {
+			return nil, "invalid or repeated transport option"
+		}
+		switch key {
+		case "type", "security", "encryption", "sni", "flow", "fp", "headerType":
+		case "alpn":
+			if q.Get("security") != "tls" {
+				return nil, "ALPN requires TLS"
+			}
+		case "host", "path":
+			if network != "websocket" {
+				return nil, "invalid WebSocket options"
+			}
+		case "serviceName", "authority", "mode":
+			if network != "grpc" {
+				return nil, "invalid gRPC options"
+			}
+		case "pbk", "sid", "spx":
+			if q.Get("security") != "reality" {
+				return nil, "invalid REALITY options"
+			}
+		default:
+			return nil, "unrecognized transport option"
+		}
+	}
+	if enc := q.Get("encryption"); enc != "" && enc != "none" {
+		return nil, "VLESS encryption requires the basic TCP profile"
+	}
+	if header := q.Get("headerType"); header != "" && header != "none" {
+		return nil, "HTTP header requires the basic TCP profile"
+	}
+	flow := q.Get("flow")
+	if flow != "" && (flow != "xtls-rprx-vision" || network != "tcp") {
+		return nil, "unsupported VLESS flow"
+	}
+	name := q.Get("sni")
+	if name == "" {
+		name = u.Hostname()
+	}
+	if !validHost(name) {
+		return nil, "invalid server name"
+	}
+	fp := q.Get("fp")
+	if fp != "" && xtls.GetFingerprint(fp) == nil {
+		return nil, "unknown TLS fingerprint"
+	}
+	var security, settings *serial.TypedMessage
+	switch q.Get("security") {
+	case "tls":
+		tlsConfig := &xtls.Config{ServerName: name, MinVersion: "1.2", Fingerprint: fp}
+		if q.Get("alpn") != "" {
+			tlsConfig.NextProtocol = strings.Split(q.Get("alpn"), ",")
+		}
+		security = serial.ToTypedMessage(tlsConfig)
+	case "reality":
+		if network != "tcp" && network != "grpc" {
+			return nil, "REALITY requires TCP or gRPC"
+		}
+		key, err := base64.RawURLEncoding.Strict().DecodeString(q.Get("pbk"))
+		if err != nil || len(key) != 32 || q.Get("sni") == "" {
+			return nil, "invalid REALITY key or missing SNI"
+		}
+		sid, err := hex.DecodeString(q.Get("sid"))
+		if err != nil || len(sid) > 8 {
+			return nil, "invalid REALITY short ID"
+		}
+		id := make([]byte, 8)
+		copy(id, sid)
+		path := q.Get("spx")
+		if path == "" {
+			path = "/"
+		}
+		if !strings.HasPrefix(path, "/") {
+			return nil, "invalid REALITY path"
+		}
+		if fp == "" {
+			fp = "chrome"
+		}
+		security = serial.ToTypedMessage(&reality.Config{ServerName: name, PublicKey: key, ShortId: id, Fingerprint: fp, SpiderX: path, SpiderY: make([]int64, 10)})
+	default:
+		return nil, "transport requires TLS or REALITY"
+	}
+	switch network {
+	case "tcp":
+		settings = serial.ToTypedMessage(&tcp.Config{})
+	case "websocket":
+		host, path := q.Get("host"), q.Get("path")
+		if host != "" && !validHost(host) || path != "" && !strings.HasPrefix(path, "/") {
+			return nil, "invalid WebSocket host or path"
+		}
+		settings = serial.ToTypedMessage(&websocket.Config{Host: host, Path: path})
+	case "grpc":
+		mode := q.Get("mode")
+		if mode != "" && mode != "gun" && mode != "multi" {
+			return nil, "unsupported gRPC mode"
+		}
+		settings = serial.ToTypedMessage(&grpc.Config{ServiceName: q.Get("serviceName"), Authority: q.Get("authority"), MultiMode: mode == "multi"})
+	default:
+		return nil, "unsupported transport"
+	}
+	stream := &internet.StreamConfig{
+		ProtocolName: network, TransportSettings: []*internet.TransportConfig{{ProtocolName: network, Settings: settings}},
+		SecurityType: security.Type, SecuritySettings: []*serial.TypedMessage{security},
+	}
+	port, _ := strconv.ParseUint(u.Port(), 10, 16)
+	account := &vless.Account{Id: u.User.Username(), Encryption: "none", Flow: flow}
+	endpoint := &protocol.ServerEndpoint{Address: xnet.NewIPOrDomain(xnet.ParseAddress(u.Hostname())), Port: uint32(port), User: &protocol.User{Account: serial.ToTypedMessage(account)}}
+	return &core.Config{
+		App: []*serial.TypedMessage{serial.ToTypedMessage(&dispatcher.Config{}), serial.ToTypedMessage(&proxyman.OutboundConfig{})},
+		Outbound: []*core.OutboundHandlerConfig{{
+			SenderSettings: serial.ToTypedMessage(&proxyman.SenderConfig{StreamSettings: stream}),
+			ProxySettings:  serial.ToTypedMessage(&outbound.Config{Vnext: endpoint}),
+		}},
+	}, ""
+}

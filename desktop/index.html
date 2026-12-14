@@ -56,6 +56,20 @@
             <section>
               <h2>Check settings</h2>
               <label
+                >Transport<select id="transport">
+                  <option value="">All</option>
+                  <option value="tcp">TCP</option>
+                  <option value="ws">WebSocket</option>
+                  <option value="grpc">gRPC</option>
+                </select></label
+              >
+              <label
+                >Rank by<select id="ranking">
+                  <option value="speed">Latency</option>
+                  <option value="reliable">Reliability</option>
+                </select></label
+              >
+              <label
                 >Parallel checks<input
                   id="workers"
                   required
@@ -74,7 +88,8 @@
                   value="10"
               /></label>
               <p class="hint">
-                Only TCP over TLS is supported. Use sources you trust.
+                Reliability runs three probes per link within the timeout. At
+                least two must pass. Use sources you trust.
               </p>
             </section>
           </fieldset>
@@ -95,6 +110,7 @@
               <div>Failed<b id="failed">0</b></div>
               <div>Unsupported<b id="skipped">0</b></div>
             </div>
+            <p class="hint" id="reasons" hidden></p>
           </section>
           <p id="notice" role="alert" hidden></p>
           <section class="results">
@@ -130,6 +146,8 @@
                   <tr>
                     <th>Rank</th>
                     <th>Server</th>
+                    <th>Type</th>
+                    <th>Passed</th>
                     <th>Latency</th>
                     <th>Import</th>
                   </tr>

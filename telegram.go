@@ -10,7 +10,7 @@ import (
 )
 
 var postID = regexp.MustCompile("^[1-9][0-9]{0,18}$")
-var telegramURI = regexp.MustCompile(`(?i)vless://[^\s<>"\x{00a0}\x{200b}]+`)
+var telegramURI = regexp.MustCompile(`(?i)vless\\?://[^\s<>"\x{00a0}\x{200b}]+`)
 
 func attribute(n *html.Node, key string) string {
 	for _, a := range n.Attr {
@@ -49,7 +49,7 @@ func telegramLinks(body []byte, s source, add func(string, string)) {
 					case "br", "p", "div":
 						text.WriteByte('\n')
 					case "a":
-						if href := attribute(child, "href"); strings.HasPrefix(strings.ToLower(href), "vless://") {
+						if href := normalizeLink(attribute(child, "href")); strings.HasPrefix(strings.ToLower(href), "vless://") {
 							text.WriteByte('\n')
 							text.WriteString(href)
 							text.WriteByte('\n')

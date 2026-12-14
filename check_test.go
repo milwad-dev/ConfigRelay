@@ -111,7 +111,7 @@ func TestCheckCommand(t *testing.T) {
 
 func TestRankingAndConcurrency(t *testing.T) {
 	link := func(i int) string { return fmt.Sprintf("%sexample.org:%d?security=tls", fixturePrefix, i) }
-	input := link(1) + "\n" + link(2) + "\n" + link(3) + "\n" + link(4) + "&type=ws\n" + link(5) + "&flow=xtls-rprx-vision\n"
+	input := link(1) + "\n" + link(2) + "\n" + link(3) + "\n" + link(4) + "&type=unknown\n" + link(5) + "&flow=unknown\n"
 	var active, calls atomic.Int32
 	both := make(chan struct{})
 	verify := func(ctx context.Context, u *url.URL) error {
@@ -141,5 +141,34 @@ func TestRankingAndConcurrency(t *testing.T) {
 	got, err := check(strings.NewReader(input), time.Second, 2, verify)
 	if err != nil || calls.Load() != 3 || string(got) != link(2)+"\n"+link(1)+"\n" {
 		t.Fatal("incorrect ranking or filtering", err)
+	}
+}
+
+func TestReliabilityRanking(t *testing.T) {
+	link := func(port string) string { return fixturePrefix + "example.org:" + port + "?security=tls" }
+	input := strings.Join([]string{link("1"), link("2"), link("3"), link("4") + "&type=ws"}, "\n")
+	calls := map[string]int{}
+	verify := func(ctx context.Context, u *url.URL) error {
+		port := u.Port()
+		calls[port]++
+		if (ctx.Value(alternateEndpoint{}) == true) != (calls[port] == 2) {
+			t.Error("wrong endpoint sequence")
+		}
+		if port == "2" {
+			time.Sleep(time.Millisecond)
+		}
+		if port == "1" && calls[port] == 2 || port == "3" && calls[port] > 1 {
+			return io.EOF
+		}
+		return nil
+	}
+	options := checkOptions{Reliability: true, Transport: "tcp"}
+	data, err := options.run(t.Context(), strings.NewReader(input), time.Second, 1, verify, func(p checkProgress) {
+		if p.Result == nil && (p.Total != 3 || p.Filtered != 1 || p.Unsupported != 0) {
+			t.Error("incorrect filtered totals")
+		}
+	})
+	if err != nil || string(data) != link("2")+"\n"+link("1")+"\n" || len(calls) != 3 || calls["3"] != 3 {
+		t.Fatal("incorrect reliability ranking")
 	}
 }

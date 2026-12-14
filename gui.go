@@ -36,6 +36,7 @@ type desktop struct {
 }
 
 type selection struct {
+	checkOptions
 	Names                []string
 	Extra                []string
 	Links                string
@@ -43,6 +44,9 @@ type selection struct {
 }
 
 func (d *desktop) selected(s selection) ([]source, error) {
+	if !s.valid() {
+		return nil, errors.New("invalid transport filter")
+	}
 	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra) > 64 {
 		return nil, errors.New("invalid check settings or too many sources")
 	}
@@ -150,15 +154,20 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		input.Write(links)
 	}
 	input.WriteString(s.Links)
-	times := map[string]int64{}
-	data, err := checkWithProgress(ctx, &input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
+	type row struct {
+		Host, Link, Transport string
+		MS                    int64
+		Successes             int
+	}
+	byLink := map[string]row{}
+	data, err := s.run(ctx, &input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
 		if p.Result == nil {
-			send(map[string]int{"total": p.Total, "unsupported": p.Unsupported})
+			send(map[string]any{"total": p.Total, "unsupported": p.Unsupported, "reasons": p.Reasons, "filtered": p.Filtered})
 			return
 		}
 		result := p.Result
 		if result.passed {
-			times[result.link] = result.elapsed.Milliseconds()
+			byLink[result.link] = row{result.proxy.Host, result.link, transportName(result.proxy), result.elapsed.Milliseconds(), result.successes}
 		}
 		send(map[string]bool{"passed": result.passed})
 	})
@@ -166,14 +175,9 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		send(map[string]string{"error": err.Error()})
 		return
 	}
-	type row struct {
-		Host, Link string
-		MS         int64
-	}
-	rows := make([]row, 0, len(times))
+	rows := make([]row, 0, len(byLink))
 	for link := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
-		u, _ := url.Parse(link)
-		rows = append(rows, row{u.Host, link, times[link]})
+		rows = append(rows, byLink[link])
 	}
 	send(map[string]any{"rows": rows})
 }

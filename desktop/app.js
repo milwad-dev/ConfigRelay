@@ -74,7 +74,7 @@ $("type").onchange = () => {
   $("address").hidden = !$("paste").hidden;
 };
 function addLinks(text, title) {
-  if (!/^\s*vless:\/\//im.test(text))
+  if (!/^\s*vless\\?:\/\//im.test(text))
     throw Error("Include at least one VLESS link.");
   sources.push({ title, links: text, selected: true });
   render();
@@ -145,16 +145,25 @@ $("save").onclick = () => {
 };
 function showResults(data) {
   rows = data;
+  const reliable = $("ranking").value === "reliable";
   $("count").textContent = rows.length;
   $("waiting").hidden = true;
   $("table").hidden = false;
   $("previous").textContent =
-    "Fastest first · " + new Date().toLocaleTimeString();
+    (reliable ? "Success rate, then mean latency" : "Fastest first") +
+    " · " +
+    new Date().toLocaleTimeString();
   $("copy").disabled = $("save").disabled = false;
   $("rows").replaceChildren();
   rows.forEach((r, i) => {
     const tr = $("rows").insertRow();
-    for (const text of [i + 1, r.Host, r.MS + " ms"])
+    for (const text of [
+      i + 1,
+      r.Host,
+      r.Transport.toUpperCase(),
+      r.Successes + (reliable ? "/3" : "/1"),
+      r.MS + " ms",
+    ])
       tr.insertCell().textContent = text;
     const btn = document.createElement("button");
     btn.className = "link";
@@ -177,6 +186,12 @@ function update(event) {
   if ("total" in event) {
     total = event.total;
     $("skipped").textContent = event.unsupported;
+    const reasons = Object.entries(event.reasons || {}).map(
+      ([reason, count]) => count + " × " + reason,
+    );
+    if (event.filtered) reasons.push(event.filtered + " filtered out");
+    $("reasons").hidden = !reasons.length;
+    $("reasons").textContent = reasons.join(" · ");
     $("phase").textContent = "Checking";
   }
   if ("passed" in event) {
@@ -206,6 +221,8 @@ $("run").onclick = async () => {
       .filter(Boolean)
       .join("\n"),
     timeout: +$("timeout").value,
+    transport: $("transport").value,
+    reliability: $("ranking").value === "reliable",
     concurrency: +$("workers").value,
   });
   controller = new AbortController();

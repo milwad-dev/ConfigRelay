@@ -91,6 +91,7 @@ func (f *feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type pipeline struct {
+	options                checkOptions
 	input                  string
 	transport              http.RoundTripper
 	verify                 func(context.Context, *url.URL) error
@@ -110,7 +111,7 @@ func (p pipeline) update(f *feed) error {
 		return err
 	}
 
-	data, err := check(bytes.NewReader(links), p.timeout, p.concurrency, p.verify)
+	data, err := p.options.run(context.Background(), bytes.NewReader(links), p.timeout, p.concurrency, p.verify, nil)
 	if err != nil {
 		return err
 	}
@@ -141,6 +142,7 @@ func (p pipeline) run(f *feed, interval time.Duration, stopped <-chan error) err
 func serve(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	flags := flag.NewFlagSet("configrelay serve", flag.ContinueOnError)
 	p := pipeline{transport: transport, verify: probe.verify}
+	p.options.flags(flags)
 	flags.StringVar(&p.input, "input", "sources.txt", "source list to reread each cycle")
 	flags.DurationVar(&p.sourceTimeout, "source-timeout", 15*time.Second, "deadline per source")
 	flags.DurationVar(&p.timeout, "timeout", 10*time.Second, "deadline per link")
@@ -150,7 +152,7 @@ func serve(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || *port < 1 || *port > 65535 || *interval <= 0 || p.timeout <= 0 || p.sourceTimeout <= 0 || p.concurrency < 1 || p.concurrency > 128 {
+	if !p.options.valid() || flags.NArg() != 0 || *port < 1 || *port > 65535 || *interval <= 0 || p.timeout <= 0 || p.sourceTimeout <= 0 || p.concurrency < 1 || p.concurrency > 128 {
 		return errors.New("invalid serve options, see configrelay serve -help")
 	}
 	if p.input == "-" {

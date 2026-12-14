@@ -149,6 +149,7 @@ func collectSources(ctx context.Context, sources []source, transport http.RoundT
 
 		found := false
 		add := func(link, origin string) {
+			link = normalizeLink(link)
 			if len(link) >= bufio.MaxScanTokenSize || strings.ContainsAny(link, "\r\n") || !valid(link) {
 				return
 			}

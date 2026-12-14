@@ -4,7 +4,7 @@ Find VLESS links that work from your network, rank them by latency, and import t
 
 ConfigRelay runs on macOS, Linux, and Windows. Use the desktop interface for a one-time check, the CLI for scripts, or a local subscription to keep your client up to date.
 
-**Connectivity checks currently support VLESS over TCP with TLS.** You can still collect and deduplicate other VLESS links offline. [See supported options](#what-a-passing-check-means).
+The checker includes [Xray-core](https://github.com/XTLS/Xray-core/tree/v1.260327.0) for encrypted VLESS, WebSocket, gRPC, REALITY and Vision. No separate Xray installation is required. [See supported combinations](#supported-vless-options).
 
 ## Quick start
 
@@ -19,7 +19,7 @@ Open a terminal in the folder containing the executable.
 
 1. Choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
 2. Select the sources you trust and click **Run check**. Watch the progress or stop the check at any time.
-3. Choose **Copy links** to copy all passing links, fastest first, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
+3. Choose **Copy links** to copy all passing links in ranked order, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
 
 The interface opens in a Chrome, Chromium, or Edge app window when available, with a browser fallback. It uses a private session on `127.0.0.1`. Keep the terminal open and press Ctrl+C there to stop the server.
 
@@ -58,9 +58,17 @@ Both commands skip blank lines and `#` comments. Each link needs a UUID, host, a
 
 By default, `check` runs four checks at a time (range 1–128). Each link gets 10 seconds starting when a worker picks it up.
 
+For a stability check, select **Reliability** under **Rank by** in the GUI, or use
+
+```sh
+./configrelay check -transport tcp -reliability -timeout 30s
+```
+
+Both `check` and `serve` accept `-transport tcp`, `ws` or `grpc`. Omit the filter to test all supported links. Reliability mode splits the per-link timeout across three probes. The middle probe uses `https://www.gstatic.com/generate_204`. Links must pass at least twice. Three successes rank above two, then lower mean latency wins. The default remains a single probe. Results describe the current run only.
+
 ### What a passing check means
 
-ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.gstatic.com/generate_204`. Both TLS certificates must validate and the endpoint must return HTTP 204. The checker never follows redirects. Latency includes proxy setup, both TLS handshakes, and receipt of the response headers.
+ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.gstatic.com/generate_204`. The destination certificate must validate and the endpoint must return HTTP 204. The checker never follows redirects. Latency includes worker startup where applicable, proxy setup, handshakes and receipt of response headers.
 
 | Result | Meaning |
 | --- | --- |
@@ -68,7 +76,21 @@ ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.g
 | Failed | A supported link timed out, failed to connect, or returned an unexpected response. |
 | Unsupported | The checker skipped the link because of its transport or options. |
 
-The checker requires `security=tls`. Use `type=tcp`, `type=raw`, or omit the type. Optional settings include `sni` (defaults to the proxy host), `encryption=none`, `headerType=none`, and an empty `flow`. Repeated or unrecognized parameters, WebSocket, gRPC, REALITY, and Vision are unsupported.
+### Supported VLESS options
+
+| Profile | Options |
+| --- | --- |
+| TCP | `type=tcp`, `type=raw` or omitted type. TLS validates the proxy certificate against `sni` or the server host. |
+| Xray VLESS encryption | TCP with `security=none` or `tls` and `encryption=mlkem768x25519plus.native.0rtt.<key>` or the `1rtt` variant. Use one unpadded Base64URL X25519 or ML-KEM-768 public key. |
+| TCP HTTP header | `headerType=http` with a single `host` and optional `path` (default `/`). Can be combined with Xray VLESS encryption. The header host does not replace the proxy address. |
+| WebSocket | `type=ws&security=tls`, optional `host` and `path`. |
+| gRPC | `type=grpc` with TLS or REALITY, optional `serviceName`, `authority` and `mode=gun` or `multi`. |
+| REALITY | `security=reality` requires `sni` and `pbk`. Accepts `fp`, `sid` and `spx`. |
+| Vision | `flow=xtls-rprx-vision` on TCP with TLS or REALITY. |
+
+Keep the original encryption and header settings when pasting links. ConfigRelay repairs copied Markdown links starting with `vless\://`, including escaped dots and a trailing backslash. It skips unencrypted TCP without TLS. The CLI and GUI report reasons for unsupported combinations without printing credentials.
+
+WebSocket, gRPC, REALITY, Vision and custom TLS fingerprint or ALPN settings run in short-lived Xray workers with no inbound listener. These profiles require absent or `none` VLESS encryption and no TCP HTTP header. Checks use fresh connections without retaining session tickets. The offline `run` command still accepts other structurally valid VLESS links.
 
 ### Collect from subscriptions and Telegram
 

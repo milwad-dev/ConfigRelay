@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -52,6 +53,18 @@ func valid(link string) bool {
 	return err == nil
 }
 
+// Some messaging clients escape punctuation in copied Markdown links.
+// Only repair explicit escaped schemes, leaving regular URIs untouched.
+func normalizeLink(link string) string {
+	if strings.HasPrefix(link, `vless\://`) {
+		link = "vless://" + strings.TrimPrefix(link, `vless\://`)
+		link = strings.ReplaceAll(link, `\.`, ".")
+		link = strings.TrimSuffix(link, `\`)
+	}
+
+	return link
+}
+
 func linkKey(link string) string {
 	key, _, _ := strings.Cut(link, "#")
 
@@ -64,7 +77,7 @@ func readLinks(input io.Reader) ([]string, error) {
 	var links []string
 	rejected, duplicates := 0, 0
 	for scanner.Scan() {
-		link := strings.TrimSpace(scanner.Text())
+		link := normalizeLink(strings.TrimSpace(scanner.Text()))
 		key := linkKey(link)
 		if key == "" {
 			continue
@@ -97,7 +110,9 @@ func collect(input io.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	fmt.Fprintln(os.Stderr, "Connectivity untested.")
+
 	return []byte(strings.Join(links, "\n") + "\n"), nil
 }
 
@@ -124,12 +139,14 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	flags := flag.NewFlagSet("configrelay "+command, flag.ContinueOnError)
 	var timeout time.Duration
 	var concurrency int
+	var options checkOptions
 	defaultInput := "configs.txt"
 	if command == "refresh" {
 		defaultInput, output = "sources.txt", "collected.txt"
 		flags.DurationVar(&timeout, "timeout", 15*time.Second, "deadline per source")
 	}
 	if command == "check" {
+		options.flags(flags)
 		output = "verified.txt"
 		flags.DurationVar(&timeout, "timeout", 10*time.Second, "deadline per link")
 		flags.IntVar(&concurrency, "concurrency", 4, "maximum parallel checks (1-128)")
@@ -174,7 +191,7 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	case "refresh":
 		data, err = refresh(input, transport, timeout, *target != "-")
 	case "check":
-		data, err = check(input, timeout, concurrency, probe.verify)
+		data, err = options.run(context.Background(), input, timeout, concurrency, probe.verify, nil)
 	default:
 		data, err = collect(input)
 	}
@@ -209,6 +226,12 @@ func writeAtomic(target string, data []byte) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "internal-xray-check" {
+		if !runXrayWorker(os.Stdin) {
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
