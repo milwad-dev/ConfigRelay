@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -51,6 +52,12 @@ func valid(link string) bool {
 	return err == nil
 }
 
+func linkKey(link string) string {
+	key, _, _ := strings.Cut(link, "#")
+
+	return key
+}
+
 func readLinks(input io.Reader) ([]string, error) {
 	scanner := bufio.NewScanner(input)
 	seen := map[string]bool{}
@@ -58,7 +65,7 @@ func readLinks(input io.Reader) ([]string, error) {
 	rejected, duplicates := 0, 0
 	for scanner.Scan() {
 		link := strings.TrimSpace(scanner.Text())
-		key, _, _ := strings.Cut(link, "#")
+		key := linkKey(link)
 		if key == "" {
 			continue
 		}
@@ -99,20 +106,29 @@ func run() error {
 }
 
 func execute(args []string, probe httpsProbe) error {
+	return executeWithTransport(args, probe, http.DefaultTransport)
+}
+
+func executeWithTransport(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	command, output := "run", "relay.txt"
-	if len(args) > 0 && (args[0] == "run" || args[0] == "check") {
+	if len(args) > 0 && (args[0] == "run" || args[0] == "check" || args[0] == "refresh") {
 		command = args[0]
 		args = args[1:]
 	}
 	flags := flag.NewFlagSet("configrelay "+command, flag.ContinueOnError)
 	var timeout time.Duration
 	var concurrency int
+	defaultInput := "configs.txt"
+	if command == "refresh" {
+		defaultInput, output = "sources.txt", "collected.txt"
+		flags.DurationVar(&timeout, "timeout", 15*time.Second, "deadline per source")
+	}
 	if command == "check" {
 		output = "verified.txt"
 		flags.DurationVar(&timeout, "timeout", 10*time.Second, "deadline per link")
 		flags.IntVar(&concurrency, "concurrency", 4, "maximum parallel checks (1-128)")
 	}
-	source := flags.String("input", "configs.txt", "input file or - for stdin")
+	source := flags.String("input", defaultInput, "input file or - for stdin")
 	target := flags.String("output", output, "output file or - for stdout")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -122,6 +138,9 @@ func execute(args []string, probe httpsProbe) error {
 	}
 	if command == "check" && (timeout <= 0 || concurrency < 1 || concurrency > 128) {
 		return errors.New("timeout must be positive and concurrency must be between 1 and 128")
+	}
+	if command == "refresh" && timeout <= 0 {
+		return errors.New("timeout must be positive")
 	}
 
 	input := os.Stdin
@@ -145,9 +164,12 @@ func execute(args []string, probe httpsProbe) error {
 
 	var data []byte
 	var err error
-	if command == "check" {
+	switch command {
+	case "refresh":
+		data, err = refresh(input, transport, timeout, *target != "-")
+	case "check":
 		data, err = check(input, timeout, concurrency, probe.verify)
-	} else {
+	default:
 		data, err = collect(input)
 	}
 	if err != nil {

@@ -1,0 +1,115 @@
+package main
+
+import (
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+type fixtureTransport func(*http.Request) (*http.Response, error)
+
+func (f fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+const sampleLink = fixturePrefix + "example.org:443?security=tls&type=tcp"
+
+func TestRefresh(t *testing.T) {
+	second := fixturePrefix + "example.org:8443"
+	escaped := strings.ReplaceAll(sampleLink, "&", "&amp;")
+	preview := "<div data-post='TestFeed/41'><div class='tgme_widget_message_text'>" + second + "#wrong</div></div>" +
+		"<div data-post='TestFeed/42'><div class='tgme_widget_message_text js-message_text'>" +
+		"<code>" + escaped + "#later</code><br><a href='" + second + "#post'>open</a></div></div>"
+	transport := fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.String() {
+		case "https://example.org/private?token=hidden":
+			body = "# comment\ninvalid\n" + sampleLink + "#first\n"
+		case "https://example.org/base64":
+			body = base64.StdEncoding.EncodeToString([]byte(sampleLink + "#other\n"))
+		case "https://t.me/s/TestFeed/42":
+			body = preview
+		default:
+			t.Fatal("unexpected request")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	input := "# sources\nprimary https://example.org/private?token=hidden\nbackup https://example.org/base64\nposts https://t.me/TestFeed/42\n"
+	plain := sampleLink + "#first\n" + second + "#post\n"
+	annotated := "# source primary\n# source backup\n# source posts https://t.me/TestFeed/42\n" + sampleLink + "#first\n# source posts https://t.me/TestFeed/42\n" + second + "#post\n"
+	for _, withOrigins := range []bool{true, false} {
+		got, err := refresh(strings.NewReader(input), transport, time.Second, withOrigins)
+		want := plain
+		if withOrigins {
+			want = annotated
+		}
+		if err != nil || string(got) != want {
+			t.Fatal("unexpected links or provenance", err)
+		}
+		offline, err := collect(strings.NewReader(string(got)))
+		if err != nil || string(offline) != plain {
+			t.Fatal("offline import failed")
+		}
+	}
+}
+
+func TestRefreshPreservesSnapshot(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			io.WriteString(w, sampleLink)
+		case "/empty":
+			io.WriteString(w, "no links")
+		case "/large":
+			io.WriteString(w, sampleLink+"\n"+strings.Repeat("x", maxSourceBytes))
+		case "/redirect":
+			http.Redirect(w, r, "/ok", 302)
+		case "/slow":
+			<-r.Context().Done()
+		default:
+			w.WriteHeader(503)
+		}
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	input, output := filepath.Join(dir, "sources"), filepath.Join(dir, "collected")
+	runRefresh := func(extra string) error {
+		t.Helper()
+		name := "primary"
+		if extra != "" {
+			name = "changed"
+		}
+		if err := os.WriteFile(input, []byte(name+" "+server.URL+"/ok\n"+extra), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return executeWithTransport([]string{"refresh", "-input", input, "-output", output, "-timeout", "500ms"}, defaultProbe, server.Client().Transport)
+	}
+	if err := runRefresh(""); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"empty", "large", "redirect", "slow", "failure"} {
+		if err := runRefresh("other " + server.URL + "/" + path + "?token=hidden"); err == nil || strings.Contains(err.Error(), "hidden") {
+			t.Fatal("missing or unsafe error", path)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil || string(data) != "# source primary\n"+sampleLink+"\n" {
+			t.Fatal("snapshot changed", path)
+		}
+	}
+}
+
+func TestSourceValidation(t *testing.T) {
+	for _, input := range []string{"# empty", "one http://example.org", "one https://t.me/+invite", "one https://example.org\none https://example.net", "one https://user:secret@example.org"} {
+		if _, err := parseSources(strings.NewReader(input)); err == nil {
+			t.Fatal("invalid source accepted")
+		}
+	}
+	sources, err := parseSources(strings.NewReader("feed https://t.me/TestFeed"))
+	if err != nil || sources[0].address != "https://t.me/s/TestFeed" {
+		t.Fatal("channel preview URL incorrect")
+	}
+}

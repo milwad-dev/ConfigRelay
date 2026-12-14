@@ -4,7 +4,7 @@
 
 1. Local CLI (implemented) — validate VLESS link structure, deduplicate and export for clipboard import.
 2. Connection checks (implemented) — verify HTTPS through supported VLESS proxies and rank passing links by latency.
-3. Automated sources — fetch subscriptions and public Telegram posts, track origins and preserve the last successful refresh.
+3. Automated sources (implemented) — fetch subscriptions and public Telegram posts, track origins and preserve the last successful refresh.
 4. Client integration — verify loopback subscription refresh with a desktop client, add direct import where supported and publish cross-platform binaries.
 5. Desktop UI — source selection, test progress and import controls.
 
@@ -49,3 +49,38 @@ validate. Only HTTP 204 passes. Redirects are never followed. Latency includes
 proxy connection setup, both TLS handshakes and receipt of the response headers.
 The proxy sees your IP, VLESS credential and destination. Use links you trust.
 A pass only confirms reachability from your network at the time of the check.
+
+## Refresh from online sources
+
+Create a private `sources.txt` with one unique name and HTTPS URL per line.
+Replace these examples with your own trusted sources. Names can contain letters,
+digits and internal hyphens. Blank lines and lines starting with `#` are ignored.
+
+    personal https://example.org/subscription
+    channel https://t.me/example_channel
+    single-post https://t.me/another_channel/123
+
+Run a refresh once, then check the collected links. Using `&&` skips the check
+if the refresh fails.
+
+    go run . refresh && go run . check -input collected.txt
+
+The default output is `collected.txt`. Each link is preceded by `# source`
+comments listing its source names and any public post URLs. The first label
+wins across sources. Both `run` and `check` ignore these comments. To export
+only the links or use custom paths, run either of these commands.
+
+    ./configrelay refresh -input - -output - < sources.txt
+    ./configrelay refresh -input sources.txt -output collected.txt -timeout 20s
+
+Subscriptions can be plain text with one URI per line or a Base64 encoding
+of that list (standard or URL-safe). Telegram channels use the latest public
+preview page. A post URL selects only that post. Private channels, history
+pagination and redirects are unsupported.
+
+Each refresh reads up to 64 sources in order, with a default timeout of 15 seconds
+per source, a 4 MiB limit per response and a 32 MiB total limit. Every source
+must return HTTP 200 and at least one structurally valid VLESS link. Otherwise
+the command exits unsuccessfully and preserves the previous file. Collection
+doesn't connect to the proxies. Keep subscription URLs and exported credentials
+private. The default source and output files are ignored by Git.

@@ -79,7 +79,7 @@ func check(input io.Reader, timeout time.Duration, concurrency int, verify func(
 			for r := range jobs {
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
 				start := time.Now()
-				err = verify(ctx, r.proxy)
+				err := verify(ctx, r.proxy)
 				r.elapsed = time.Since(start)
 				r.passed = err == nil && ctx.Err() == nil && r.elapsed < timeout
 				cancel()

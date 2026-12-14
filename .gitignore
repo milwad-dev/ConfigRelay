@@ -43,3 +43,5 @@ tmp/
 /configs.txt
 /relay.txt
 /verified.txt
+/sources.txt
+/collected.txt
