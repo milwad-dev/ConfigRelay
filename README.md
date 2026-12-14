@@ -5,7 +5,7 @@
 1. Local CLI (implemented) — validate VLESS link structure, deduplicate and export for clipboard import.
 2. Connection checks (implemented) — verify HTTPS through supported VLESS proxies and rank passing links by latency.
 3. Automated sources (implemented) — fetch subscriptions and public Telegram posts, track origins and preserve the last successful refresh.
-4. Client integration — verify loopback subscription refresh with a desktop client, add direct import where supported and publish cross-platform binaries.
+4. Client integration (implemented) — serve verified links over loopback, refresh automatically and package desktop releases.
 5. Desktop UI — source selection, test progress and import controls.
 
 ## Usage
@@ -84,3 +84,46 @@ must return HTTP 200 and at least one structurally valid VLESS link. Otherwise
 the command exits unsuccessfully and preserves the previous file. Collection
 doesn't connect to the proxies. Keep subscription URLs and exported credentials
 private. The default source and output files are ignored by Git.
+
+## Connect a desktop client
+
+Configure `sources.txt` as above. From the same working directory each time, run
+
+    ./configrelay serve
+
+The server listens only on 127.0.0.1. It collects and verifies links immediately,
+then waits one hour after each cycle before rereading the sources. Keep it running
+while the client updates. Stop with Ctrl+C. To customize the defaults, use
+
+    ./configrelay serve -input sources.txt -port 17890 -interval 30m -source-timeout 15s -timeout 10s -concurrency 4
+
+### Set up v2rayN
+
+1. Wait for `Verified subscription updated.` Copy the private URL from
+   `.configrelay/subscription.url`. On macOS, use `pbcopy < .configrelay/subscription.url`.
+2. In v2rayN's subscription group settings, add a group named ConfigRelay and
+   paste the URL. Save it and update that group directly, without a proxy.
+3. Enable periodic subscription updates in the client. ConfigRelay refreshes
+   the feed independently. The client sees new links on its next fetch.
+
+Clients that accept [Base64 subscriptions of VLESS links](https://github.com/2dust/v2rayN/wiki/Description-of-subscription)
+can use the same URL. Keep the URL private. Anyone on the device who has it can
+read the credentials. Use the same port and working directory to keep the URL
+stable. To rotate it, stop the server, move the URL file aside and restart.
+
+Only passing links are served, fastest first. Failed cycles leave the last
+successful list available, including across restarts. Until the first success
+the server returns HTTP 503. The private cache is `.configrelay/verified.txt`.
+Use a separate working directory per feed to avoid sharing cached links.
+The standalone `verified.txt` and `collected.txt` exports are left untouched.
+
+## Release builds
+
+Run `bash scripts/release.sh` from the repository root with Go, zip and shasum
+installed. It writes six ZIP archives to `dist/` for macOS (darwin), Linux and
+Windows on amd64 and arm64. Each contains the CLI and this README. Verify the
+archives from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+
+Pushing a version tag matching `v*` triggers the GitHub Actions release workflow.
+It runs race tests and vet before publishing the unsigned archives and checksums
+to GitHub Releases.

@@ -45,3 +45,5 @@ tmp/
 /verified.txt
 /sources.txt
 /collected.txt
+.configrelay/
+/dist/

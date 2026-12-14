@@ -110,6 +110,9 @@ func execute(args []string, probe httpsProbe) error {
 }
 
 func executeWithTransport(args []string, probe httpsProbe, transport http.RoundTripper) error {
+	if len(args) > 0 && args[0] == "serve" {
+		return serve(args[1:], probe, transport)
+	}
 	command, output := "run", "relay.txt"
 	if len(args) > 0 && (args[0] == "run" || args[0] == "check" || args[0] == "refresh") {
 		command = args[0]
@@ -180,7 +183,11 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 		return err
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(*target), ".relay-*")
+	return writeAtomic(*target, data)
+}
+
+func writeAtomic(target string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".relay-*")
 	if err != nil {
 		return err
 	}
@@ -195,7 +202,7 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 		return closeErr
 	}
 
-	return os.Rename(tmp.Name(), *target)
+	return os.Rename(tmp.Name(), target)
 }
 
 func main() {
