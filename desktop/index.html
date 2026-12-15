@@ -21,7 +21,7 @@
             stroke-linejoin="round"
           /></svg
         >ConfigRelay<span class="local">Local session</span
-        ><button id="help">Import guide</button>
+        ><button id="updates">Updates</button><button id="help">Import guide</button>
       </nav>
     </header>
     <main>
@@ -113,6 +113,7 @@
               </select></label>
               <label id="interval" hidden>Every (minutes)<input id="minutes" type="number" min="1" max="10080" required value="60" /></label>
               <p id="scheduleInfo"></p>
+              <label id="autoUpdateLabel" hidden>Install signed updates on launch<input id="autoUpdate" type="checkbox" /></label>
               <p class="hint">Saving stores source URLs, pasted links, file contents and check settings on this device in plain text.</p>
               <div class="actions">
                 <button id="forget" class="link">Forget settings</button>
@@ -225,6 +226,17 @@
           ><button class="primary" id="commitSource">Add source</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="updateDialog">
+      <h2>Software updates</h2>
+      <p id="updateState" role="status"></p>
+      <p>Checks contact GitHub. Restart after installation to use the new version.</p>
+      <p><a href="https://github.com/milwad-dev/ConfigRelay/releases" target="_blank" rel="noopener noreferrer">Release notes and downloads</a></p>
+      <div class="actions">
+        <button id="closeUpdates">Close</button>
+        <button id="checkUpdate">Check now</button>
+        <button id="installUpdate" class="primary" hidden>Install update</button>
+      </div>
     </dialog>
     <dialog id="guide">
       <h2>Import into your client</h2>

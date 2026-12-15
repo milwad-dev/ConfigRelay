@@ -70,6 +70,23 @@ Examples below use macOS and Linux syntax. In PowerShell, replace `./configrelay
 | `refresh` | `sources.txt` | `collected.txt` with links and their origins |
 | `serve` | `sources.txt` | A private subscription that refreshes hourly |
 | `service` | Saved desktop settings | Start, inspect or stop the background subscription |
+| `version` | Local binary | Print the embedded release tag or `dev` |
+| `update -check` | GitHub Releases | Check the latest stable version without installing |
+| `update` | Signed GitHub release | Verify and replace an eligible portable binary |
+
+### Software updates
+
+Open **Updates → Check now** to check GitHub. Supported portable releases can install immediately or at GUI startup. For startup installation, enable **Install signed updates on launch** and save settings. This is off by default. Checks send a versioned user agent to GitHub and never send source lists, tokens or VLESS links. The offline `run` command never checks for updates.
+
+```sh
+./configrelay version
+./configrelay update -check
+./configrelay update
+```
+
+Stop the background service before installation. Automatic startup installation is skipped while it runs. The updater accepts only a higher stable `vX.Y.Z` release. It verifies an Ed25519 signature covering the tag and checksums, then checks the SHA-256 digest of the platform ZIP before staging its executable. Restart the GUI after installation. To roll back, exit ConfigRelay, stop its service and restore the sibling `.previous` executable to its original name.
+
+Development builds, native macOS app bundles and binaries without an embedded release key require a manual download. Existing installations must upgrade manually to the first signing-enabled release. GitHub connectivity is required only when checking or installing updates.
 
 `run`, `check`, and `refresh` accept `-input -` for stdin and `-output -` for stdout. Diagnostics go to stderr. File exports replace the destination atomically only after success. If processing fails or no links qualify, the previous file stays intact.
 
@@ -203,4 +220,16 @@ go vet ./...
 
 Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six ZIP archives in `dist/` for macOS, Linux, and Windows on amd64 and arm64. Verify them from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
 
-Pushing a tag matching `v*` triggers the GitHub Actions workflow. It runs race tests and vet before publishing unsigned archives and checksums to GitHub Releases.
+The release workflow accepts stable `vX.Y.Z` tags. It verifies modules, runs race tests and vet, and builds the six portable archives with the tag embedded. Without a configured signing key it publishes checksums and manual-download builds only.
+
+#### Enable signed updates for releases
+
+Generate one long-lived key pair outside the checkout on a trusted machine.
+
+```sh
+go run ./scripts/sign generate "$HOME/.configrelay-signing-seed"
+```
+
+Save the printed public key as the GitHub Actions repository variable `UPDATE_PUBLIC_KEY`. Store the contents of the private seed file as the Actions secret `UPDATE_SIGNING_SEED`. Keep a secure backup and never commit the seed. Protect release tags and review workflow changes before tagging. Replacing the key requires a manual upgrade for clients trusting the old key.
+
+With the public key set, a missing or mismatched secret fails the release. The signing step publishes `SHA256SUMS.sig` alongside `SHA256SUMS`. This signature authenticates updater packages and is separate from Apple code signing and notarization.

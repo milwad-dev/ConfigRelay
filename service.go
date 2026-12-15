@@ -13,9 +13,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -101,7 +103,7 @@ func (d *desktop) runService(ctx context.Context, p profile, l net.Listener) err
 		}
 	}
 	status.Store(&current)
-	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
+	server := &http.Server{MaxHeaderBytes: 32 << 10, ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != "POST" || (r.URL.Path != "/status" && r.URL.Path != "/stop") {
 				f.ServeHTTP(w, r)
@@ -149,9 +151,14 @@ func (d *desktop) runService(ctx context.Context, p profile, l net.Listener) err
 
 func contactService(dir, action string) (serviceStatus, error) {
 	var status serviceStatus
-	key, err := os.ReadFile(filepath.Join(dir, "background", "control"))
+	file, err := os.Open(filepath.Join(dir, "background", "control"))
 	if err != nil {
 		return status, err
+	}
+	defer file.Close()
+	key, err := io.ReadAll(io.LimitReader(file, 129))
+	if err != nil || len(key) < 26 || len(key) > 128 {
+		return status, errors.New("invalid service control token")
 	}
 	req, err := http.NewRequest("POST", "http://"+serviceHost+"/"+action, nil)
 	if err != nil {
@@ -246,7 +253,9 @@ func service(args []string, probe httpsProbe, transport http.RoundTripper) error
 		}
 		defer l.Close()
 		d := desktop{dir: dir, verify: probe.verify, transport: transport}
-		return d.runService(context.Background(), *p, l)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return d.runService(ctx, *p, l)
 	}
 	status, err := controlService(dir, args[0])
 	if err != nil {

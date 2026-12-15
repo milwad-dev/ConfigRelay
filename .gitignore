@@ -39,6 +39,9 @@ tmp/
 
 # Build
 /configrelay
+/configrelay.previous
+/configrelay.exe.previous
+.configrelay-signing-seed
 /configrelay.exe
 /configs.txt
 /relay.txt

@@ -99,11 +99,13 @@ func (d *desktop) handler() http.Handler {
 			assets.ServeHTTP(w, r)
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session")), []byte(d.token)) != 1 || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+d.host) {
+		if d.token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session")), []byte(d.token)) != 1 || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+d.host) {
 			http.Error(w, "Session expired. Reopen ConfigRelay.", 403)
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/version", "POST /api/update/check", "POST /api/update/install":
+			d.updateAPI(w, r)
 		case "GET /api/settings", "PUT /api/settings", "DELETE /api/settings":
 			d.settings(w, r)
 		case "POST /api/service/status", "POST /api/service/start", "POST /api/service/stop":
@@ -286,7 +288,7 @@ func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	}
 	defer l.Close()
 	d.host = l.Addr().String()
-	server := http.Server{Handler: d.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	server := http.Server{Handler: d.handler(), MaxHeaderBytes: 32 << 10, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	if err = launchDesktop("http://" + d.host + "/#" + d.token); err != nil {
 		return err
 	}

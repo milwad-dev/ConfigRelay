@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+version=${GITHUB_REF_NAME:-dev}
+key=${UPDATE_PUBLIC_KEY:-}
+if [[ "$version" != dev && ! "$version" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]; then
+  echo "Expected a stable vX.Y.Z tag" >&2
+  exit 1
+fi
+if [[ -n "$key" && ! "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+  echo "Invalid update public key" >&2
+  exit 1
+fi
 mkdir -p dist
 stage=$(mktemp -d)
 trap 'rm -f "$stage/configrelay" "$stage/configrelay.exe"; rmdir "$stage"' EXIT
@@ -12,7 +22,7 @@ for platform in darwin linux windows; do
     fi
     name="configrelay-$platform-$arch.zip"
     echo "Building $name"
-    CGO_ENABLED=0 GOOS="$platform" GOARCH="$arch" go build -trimpath -o "$stage/$binary" .
+    CGO_ENABLED=0 GOOS="$platform" GOARCH="$arch" go build -trimpath -ldflags "-X main.version=$version -X main.updateKey=$key" -o "$stage/$binary" .
     zip -qj "$stage/$name" "$stage/$binary" README.md
     mv "$stage/$name" dist/
   done

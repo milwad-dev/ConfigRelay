@@ -183,7 +183,7 @@ func serve(args []string, probe httpsProbe, transport http.RoundTripper) error {
 		return err
 	}
 
-	server := &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
+	server := &http.Server{Handler: f, MaxHeaderBytes: 32 << 10, ReadTimeout: 10 * time.Second, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
 	defer server.Close()
 
 	stopped := make(chan error, 1)

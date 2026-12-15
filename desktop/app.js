@@ -3,6 +3,34 @@ const token = location.hash.slice(1) || sessionStorage.getItem("session");
 if (token) sessionStorage.setItem("session", token);
 history.replaceState(null, "", "/");
 const headers = { "X-Session": token };
+let canUpdate = false;
+$("updates").onclick = () => $("updateDialog").showModal();
+$("closeUpdates").onclick = () => $("updateDialog").close();
+$("checkUpdate").onclick = () => checkUpdate(false);
+$("installUpdate").onclick = () => checkUpdate(true);
+function updateInfo(info) {
+  canUpdate = info.Enabled && !info.Installed;
+  $("autoUpdateLabel").hidden = !canUpdate;
+  $("installUpdate").hidden = !(canUpdate && info.Available);
+  $("updateState").textContent = info.Installed
+    ? "Update installed. Restart ConfigRelay."
+    : "Current version " + info.Current + (info.Latest ? " · Latest stable " + info.Latest : "") +
+      (info.Enabled ? "" : ". This build requires a manual download.");
+}
+async function checkUpdate(install, automatic = false) {
+  $("checkUpdate").disabled = $("installUpdate").disabled = true;
+  $("updateState").textContent = install ? "Checking and verifying release…" : "Checking GitHub…";
+  try {
+    const info = await api(install ? "update/install" : "update/check", "POST");
+    updateInfo(info);
+    if (info.Installed && !$("updateDialog").open) $("updateDialog").showModal();
+  } catch (err) {
+    $("updateState").textContent = err.message;
+    if (automatic) toast("Update unavailable. See Updates for details.");
+  } finally {
+    $("checkUpdate").disabled = $("installUpdate").disabled = false;
+  }
+}
 const scores = new WeakMap();
 let editing, checkedSources = [];
 let sources = [],
@@ -106,7 +134,7 @@ async function settingsAction(action) {
       $("state").textContent = "Manual";
       toast("Saved settings removed. Current sources stay in this window.");
     } else {
-      const state = { ...options(), Sources: sources, Minutes: +$("minutes").value, Auto: $("mode").value === "window" };
+      const state = { ...options(), Sources: sources, Minutes: +$("minutes").value, Auto: $("mode").value === "window", AutoUpdate: $("autoUpdate").checked };
       await api("settings", "PUT", state);
       saved = state;
       auto = state.Auto;
@@ -444,6 +472,7 @@ async function runCheck(only) {
 async function init() {
   try {
     const names = await api("sources");
+    updateInfo(await api("version"));
     saved = await api("settings").catch(err => { notice(err.message); return null; });
     const items = saved?.Sources || [];
     sources = names.map((name) => ({
@@ -458,6 +487,7 @@ async function init() {
       $("ranking").value = saved.Reliability ? "reliable" : "speed";
       $("transport").value = saved.Transport;
       $("plaintext").checked = saved.AllowPlaintext;
+      $("autoUpdate").checked = !!saved.AutoUpdate;
       $("minutes").value = saved.Minutes;
       $("mode").value = saved.Auto ? "window" : "manual";
       auto = saved.Auto;
@@ -468,6 +498,11 @@ async function init() {
     }
     scheduleInfo();
     await pollService();
+    if (canUpdate && saved?.AutoUpdate && !running) {
+      $("state").textContent = "Checking updates";
+      await checkUpdate(true, true);
+      $("state").textContent = "Manual";
+    }
     render();
     scheduleNext(true);
   } catch {

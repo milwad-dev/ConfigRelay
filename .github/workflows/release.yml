@@ -9,6 +9,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -16,10 +19,19 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - run: go mod verify
       - run: go test -race ./...
       - run: go vet ./...
       - run: bash scripts/release.sh
+      - name: Sign versioned checksums
+        if: env.UPDATE_PUBLIC_KEY != ''
+        env:
+          UPDATE_SIGNING_SEED: ${{ secrets.UPDATE_SIGNING_SEED }}
+        run: go run ./scripts/sign "$GITHUB_REF_NAME"
       - name: Publish tagged binaries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*.zip dist/SHA256SUMS
+        run: |
+          assets=(dist/configrelay-{darwin,linux,windows}-{amd64,arm64}.zip dist/SHA256SUMS)
+          if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then assets+=(dist/SHA256SUMS.sig); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"

@@ -129,6 +129,13 @@ func execute(args []string, probe httpsProbe) error {
 }
 
 func executeWithTransport(args []string, probe httpsProbe, transport http.RoundTripper) error {
+	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
+		fmt.Println("ConfigRelay", version)
+		return nil
+	}
+	if len(args) > 0 && args[0] == "update" {
+		return updateCommand(args[1:])
+	}
 	if len(args) > 0 && args[0] == "service" {
 		return service(args[1:], probe, transport)
 	}
@@ -221,6 +228,9 @@ func writeAtomic(target string, data []byte) error {
 	defer os.Remove(tmp.Name())
 
 	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Sync()
+	}
 	closeErr := tmp.Close()
 	if err != nil {
 		return err
