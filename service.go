@@ -48,7 +48,7 @@ func (d *desktop) refreshFeed(ctx context.Context, p profile, f *feed) (int, err
 	if err != nil {
 		return 0, err
 	}
-	input, err := d.input(ctx, s, sources, nil)
+	input, err := d.input(ctx, s, sources, nil, nil)
 	if err != nil {
 		return 0, err
 	}

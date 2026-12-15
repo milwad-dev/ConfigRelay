@@ -134,10 +134,10 @@ func refresh(input io.Reader, transport http.RoundTripper, timeout time.Duration
 		return nil, err
 	}
 
-	return collectSources(context.Background(), sources, transport, timeout, annotate, nil)
+	return collectSources(context.Background(), sources, transport, timeout, annotate, nil, nil)
 }
 
-func collectSources(ctx context.Context, sources []source, transport http.RoundTripper, timeout time.Duration, annotate bool, progress func(int)) ([]byte, error) {
+func collectSources(ctx context.Context, sources []source, transport http.RoundTripper, timeout time.Duration, annotate bool, progress func(int), scores *sourceScores) ([]byte, error) {
 	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var telegramClient *http.Client
 	var links []*collectedLink
@@ -181,6 +181,7 @@ func collectSources(ctx context.Context, sources []source, transport http.RoundT
 			}
 			found = true
 			key := linkKey(link)
+			scores.add(i, key)
 			entry := index[key]
 			if entry == nil {
 				entry = &collectedLink{link: link}

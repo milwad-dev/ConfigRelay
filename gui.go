@@ -41,6 +41,7 @@ type selection struct {
 	Names                []string
 	Extra                []string
 	Links                string
+	Groups               []string
 	Timeout, Concurrency int
 }
 
@@ -48,7 +49,7 @@ func (d *desktop) selected(s selection) ([]source, error) {
 	if !s.valid() {
 		return nil, errors.New("invalid transport filter")
 	}
-	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra) > 64 {
+	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra)+len(s.Groups) > 64 {
 		return nil, errors.New("invalid check settings or too many sources")
 	}
 	var sources []source
@@ -75,9 +76,10 @@ func (d *desktop) selected(s selection) ([]source, error) {
 		}
 		sources = append(sources, extra[0])
 	}
-	if len(sources) == 0 && strings.TrimSpace(s.Links) == "" {
+	if len(sources) == 0 && len(s.Groups) == 0 && strings.TrimSpace(s.Links) == "" {
 		return nil, errors.New("select a source or add VLESS links")
 	}
+
 	return sources, nil
 }
 
@@ -121,16 +123,27 @@ func (d *desktop) handler() http.Handler {
 	})
 }
 
-func (d *desktop) input(ctx context.Context, s selection, sources []source, progress func(int)) (io.Reader, error) {
+func (d *desktop) input(ctx context.Context, s selection, sources []source, progress func(int), scores *sourceScores) (io.Reader, error) {
 	var input bytes.Buffer
 	if len(sources) > 0 {
-		data, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, progress)
+		data, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, progress, scores)
 		if err != nil {
 			return nil, err
 		}
 		input.Write(data)
 	}
 	input.WriteString(s.Links)
+	for i, group := range s.Groups {
+		for line := range strings.SplitSeq(group, "\n") {
+			link := normalizeLink(strings.TrimSpace(line))
+			if valid(link) {
+				scores.add(len(sources)+i, linkKey(link))
+			}
+		}
+		input.WriteByte('\n')
+		input.WriteString(group)
+	}
+
 	return &input, nil
 }
 
@@ -160,9 +173,10 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
+	scores := newSourceScores(len(sources) + len(s.Groups))
 	input, err := d.input(ctx, s, sources, func(i int) {
 		send(map[string]int{"source": i + 1, "count": len(sources)})
-	})
+	}, scores)
 	if err != nil {
 		send(map[string]string{"error": err.Error()})
 		return
@@ -171,6 +185,8 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		Host, Link, Transport string
 		MS                    int64
 		Successes             int
+		Score                 int
+		Sources               []int
 	}
 	byLink := map[string]row{}
 	data, err := s.run(ctx, input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
@@ -179,20 +195,21 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result := p.Result
+		owners := scores.record(result)
 		if result.passed {
-			byLink[result.link] = row{result.proxy.Host, result.link, transportName(result.proxy), result.elapsed.Milliseconds(), result.successes}
+			byLink[result.link] = row{result.proxy.Host, result.link, transportName(result.proxy), result.elapsed.Milliseconds(), result.successes, percent(result.successes, s.attempts()), owners}
 		}
 		send(map[string]bool{"passed": result.passed})
 	})
 	if err != nil {
-		send(map[string]string{"error": err.Error()})
+		send(map[string]any{"error": err.Error(), "scores": scores.stats})
 		return
 	}
 	rows := make([]row, 0, len(byLink))
 	for link := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
 		rows = append(rows, byLink[link])
 	}
-	send(map[string]any{"rows": rows})
+	send(map[string]any{"rows": rows, "scores": scores.stats})
 }
 
 func launchDesktop(address string) error {
@@ -226,6 +243,7 @@ func launchDesktop(address string) error {
 			return nil
 		}
 	}
+
 	return errors.New("could not launch a desktop browser")
 }
 
@@ -269,9 +287,10 @@ func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	defer l.Close()
 	d.host = l.Addr().String()
 	server := http.Server{Handler: d.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	if err := launchDesktop("http://" + d.host + "/#" + d.token); err != nil {
+	if err = launchDesktop("http://" + d.host + "/#" + d.token); err != nil {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "ConfigRelay is running locally. Press Ctrl+C to stop.")
+
 	return server.Serve(l)
 }

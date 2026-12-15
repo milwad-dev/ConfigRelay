@@ -3,6 +3,8 @@ const token = location.hash.slice(1) || sessionStorage.getItem("session");
 if (token) sessionStorage.setItem("session", token);
 history.replaceState(null, "", "/");
 const headers = { "X-Session": token };
+const scores = new WeakMap();
+let editing, checkedSources = [];
 let sources = [],
   controller,
   rows = [],
@@ -153,7 +155,9 @@ function sync() {
 }
 function render() {
   $("sources").replaceChildren();
+  $("scoreHelp").hidden = !sources.some(s => scores.has(s));
   for (const s of sources) {
+    const item = document.createElement("article");
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -163,20 +167,33 @@ function render() {
       sync();
     };
     label.append(box, s.title);
+    item.append(label);
+    const score = scores.get(s);
+    if (score) {
+      const summary = document.createElement("small");
+      const rate = document.createElement("strong");
+      rate.textContent = score.Checked ? score.Score + "% passed" : "No links checked";
+      summary.append(rate, " · " + score.Passed + "/" + score.Checked + " checked links passed · " + score.Found + " found");
+      item.append(summary);
+    }
+    function action(text, handler) {
+      const btn = document.createElement("button");
+      btn.className = "link";
+      btn.textContent = text;
+      btn.setAttribute("aria-label", text + " " + s.title);
+      btn.onclick = handler;
+      item.append(btn);
+    }
+    action("Check only", () => runCheck(s));
     if (!s.name) {
-      const remove = document.createElement("button");
-      remove.className = "link";
-      remove.textContent = "×";
-      remove.setAttribute("aria-label", "Remove " + s.title);
-      remove.onclick = (e) => {
-        e.preventDefault();
+      action("Edit", () => editor(s));
+      action("Remove", () => {
         changed();
         sources = sources.filter((x) => x !== s);
         render();
-      };
-      label.append(remove);
+      });
     }
-    $("sources").append(label);
+    $("sources").append(item);
   }
   sync();
 }
@@ -188,26 +205,49 @@ $("all").onclick = () => {
 };
 $("help").onclick = () => $("guide").showModal();
 $("close").onclick = () => $("guide").close();
-$("add").onclick = () => {
+$("add").onclick = () => editor(null);
+function editor(src) {
+  editing = src;
+  $("editorTitle").textContent = src ? "Edit source" : "Add source";
+  $("commitSource").textContent = src ? "Apply changes" : "Add source";
+  $("nickname").value = src?.title || "";
+  $("links").value = src?.links || "";
+  $("url").value = src?.address || "";
+  $("type").value = src?.links ? "links" : "url";
+  $("type").onchange();
   $("problem").textContent = "";
   $("source").showModal();
+}
+$("source").onclose = () => {
+  editing = null;
+  $("form").reset();
 };
 $("cancel").onclick = () => $("source").close();
 $("type").onchange = () => {
   $("paste").hidden = $("type").value === "url";
   $("address").hidden = !$("paste").hidden;
+  $("url").disabled = $("address").hidden;
 };
-function addLinks(text, title) {
+function putSource(value, original) {
+  if (!original && sources.length >= 64) throw Error("Maximum 64 sources.");
+  if (sources.some(s => s !== original && (value.address ? s.address === value.address : s.links === value.links)))
+    throw Error("This source is already in your list.");
+  changed();
+  const src = { ...value, selected: original?.selected ?? true };
+  if (original) sources[sources.indexOf(original)] = src;
+  else sources.push(src);
+  render();
+}
+function addLinks(text, title, original) {
   if (!/^\s*vless\\?:\/\//im.test(text))
     throw Error("Include at least one VLESS link.");
-  changed();
-  sources.push({ title, links: text, selected: true });
-  render();
+  putSource({ title, links: text }, original);
 }
 $("form").onsubmit = (e) => {
   e.preventDefault();
   try {
-    if ($("type").value === "links") addLinks($("links").value, "Pasted links");
+    const title = $("nickname").value.trim();
+    if ($("type").value === "links") addLinks($("links").value, title || "Pasted links", editing);
     else {
       const address = $("url").value.trim();
       const u = new URL(address);
@@ -218,20 +258,17 @@ $("form").onsubmit = (e) => {
         u.hash ||
         /\s/.test(address)
       )
-        throw Error();
-      changed();
-      sources.push({
-        title: u.hostname === "t.me" ? u.host + u.pathname : u.host + " · " + (sources.length + 1),
+        throw Error("Enter a valid HTTPS source URL.");
+      putSource({
+        title: title || (u.hostname === "t.me" ? u.host + u.pathname : u.host + " · " + (sources.length + 1)),
         address,
-        selected: true,
-      });
-      render();
+      }, editing);
     }
     $("source").close();
     $("form").reset();
     $("type").onchange();
   } catch (err) {
-    $("problem").textContent = $("paste").hidden
+    $("problem").textContent = err instanceof TypeError
       ? "Enter a valid HTTPS source URL."
       : err.message;
   }
@@ -287,10 +324,13 @@ function showResults(data) {
       i + 1,
       r.Host,
       r.Transport.toUpperCase(),
-      r.Successes + (reliable ? "/3" : "/1"),
+      reliable ? r.Score + "% (" + r.Successes + "/3)" : "1/1",
       r.MS + " ms",
     ])
       tr.insertCell().textContent = text;
+    const origin = document.createElement("small");
+    origin.textContent = r.Sources.map(i => checkedSources[i].title).join(", ");
+    tr.cells[1].append(origin);
     const btn = document.createElement("button");
     btn.className = "link";
     btn.textContent = "Copy";
@@ -299,6 +339,10 @@ function showResults(data) {
   });
 }
 function update(event) {
+  if (event.scores) {
+    event.scores.forEach((score, i) => scores.set(checkedSources[i], score));
+    render();
+  }
   if (event.error) throw Error(event.error);
   if (event.rows) {
     showResults(event.rows);
@@ -306,7 +350,7 @@ function update(event) {
     return;
   }
   if (event.source) {
-    $("phase").textContent = "Fetching " + event.source + " of " + event.count;
+    $("phase").textContent = "Fetching " + checkedSources[event.source - 1].title;
     return;
   }
   if ("total" in event) {
@@ -332,27 +376,30 @@ function update(event) {
   $("progress").value = total ? done / total : 0;
   $("percent").textContent = Math.floor($("progress").value * 100) + "%";
 }
-$("run").onclick = async () => {
+$("run").onclick = () => runCheck();
+async function runCheck(only) {
   if (controller) {
     controller.abort();
     return;
   }
   for (const id of ["workers", "timeout"])
     if (!$(id).reportValidity() || !$(id).value) return;
-  const chosen = sources.filter((s) => s.selected);
+  const chosen = only ? [only] : sources.filter((s) => s.selected);
+  const named = chosen.filter(s => s.name);
+  const remote = chosen.filter(s => s.address);
+  const groups = chosen.filter(s => s.links);
+  checkedSources = [...named, ...remote, ...groups];
+  for (const s of chosen) scores.delete(s);
   const body = JSON.stringify({
-    names: chosen.map((s) => s.name).filter(Boolean),
-    extra: chosen.map((s) => s.address).filter(Boolean),
-    links: chosen
-      .map((s) => s.links)
-      .filter(Boolean)
-      .join("\n"),
+    names: named.map(s => s.name),
+    extra: remote.map(s => s.address),
+    groups: groups.map(s => s.links),
     ...options(),
   });
   controller = new AbortController();
   clearTimeout(nextTimer);
   if (auto) $("state").textContent = "Refreshing";
-  sync();
+  render();
   $("run").textContent = "Stop check";
   $("run").className = "primary stop";
   if (rows.length)

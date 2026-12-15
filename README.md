@@ -25,6 +25,15 @@ The interface opens in a Chrome, Chromium, or Edge app window when available, wi
 
 A failed or stopped check leaves the previous results available in the window. Reloading clears those results and unsaved edits. You can also load [a source list](#collect-from-subscriptions-and-telegram) with `./configrelay gui -input my-sources.txt`.
 
+### Manage sources and compare reliability
+
+Give each subscription, Telegram channel or pasted list a display name. **Edit** changes a name, URL or pasted contents. **Remove** drops the source from the window. Choose **Save settings** to keep changes. For sources defined in `sources.txt`, edit the file and reopen the GUI. **Check only** runs a single source without changing the selected checkboxes.
+
+- **Source pass rate** is the percentage of unique checked links that passed the last GUI check for that source. Unsupported and filtered links count toward links found but stay out of the denominator. A shared link is checked once and credited to every source that supplied it. The verified table lists those sources under the server.
+- **Link reliability** is the percentage of scheduled probes that passed. In Reliability mode, 3/3 scores 100% and 2/3 scores 67%. Fewer than two successes exclude the link. Ties use mean successful latency. Latency mode runs just one probe.
+
+Scores are snapshots of individual checks. They reset when you reload the window. Use the same filter and ranking mode when comparing sources.
+
 ### Save sources and schedule checks
 
 Choose sources and check settings, then use **Refresh schedule**. Saving explicitly stores the current selection, URLs, pasted links, imported file contents, transport, ranking, plaintext permission, concurrency, timeout and interval. The interval defaults to 60 minutes and accepts 1–10,080 minutes. Each interval starts after the previous check finishes.

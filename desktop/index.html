@@ -41,6 +41,7 @@
                 <button class="link" id="all" hidden>Select all</button>
               </div>
               <div id="sources"></div>
+              <p id="scoreHelp" hidden>Source scores show passing links divided by checked links. Skipped links are excluded.</p>
               <p id="empty">
                 Add a subscription or public Telegram URL, or load a file of
                 VLESS links.
@@ -178,7 +179,7 @@
                     <th>Rank</th>
                     <th>Server</th>
                     <th>Type</th>
-                    <th>Passed</th>
+                    <th>Probes</th>
                     <th>Latency</th>
                     <th>Import</th>
                   </tr>
@@ -192,7 +193,8 @@
     </main>
     <dialog id="source">
       <form id="form">
-        <h2>Add source</h2>
+        <h2 id="editorTitle">Add source</h2>
+        <label>Display name<input id="nickname" maxlength="80" autocomplete="off" placeholder="Optional" /></label>
         <label
           >Source type<select id="type">
             <option value="url">Subscription or Telegram</option>
@@ -220,7 +222,7 @@
         <p id="problem" role="alert"></p>
         <div class="actions">
           <button type="button" id="cancel">Cancel</button
-          ><button class="primary">Add source</button>
+          ><button class="primary" id="commitSource">Add source</button>
         </div>
       </form>
     </dialog>

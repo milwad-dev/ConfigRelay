@@ -76,15 +76,21 @@ func transportName(u *url.URL) string {
 	}
 }
 
+// attempts return how many attempts
+func (o checkOptions) attempts() int {
+	if o.Reliability {
+		return 3
+	}
+
+	return 1
+}
+
 func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress)) ([]byte, error) {
 	if !o.valid() {
 		return nil, errors.New("transport must be tcp, xhttp, ws, httpupgrade or grpc")
 	}
 	parent = context.WithValue(parent, plaintextPermission{}, o.AllowPlaintext)
-	attempts := 1
-	if o.Reliability {
-		attempts = 3
-	}
+	attempts := o.attempts()
 	links, err := readLinks(input)
 	if err != nil {
 		return nil, err
@@ -184,7 +190,7 @@ dispatch:
 		if r.passed {
 			passed++
 			fmt.Fprintln(&output, r.link)
-			fmt.Fprintf(os.Stderr, "Rank %d: %s (%d/%d passed)\n", passed, r.elapsed.Round(time.Microsecond), r.successes, attempts)
+			fmt.Fprintf(os.Stderr, "Rank %d: %s (%d/%d passed, %d%%)\n", passed, r.elapsed.Round(time.Microsecond), r.successes, attempts, percent(r.successes, attempts))
 		}
 	}
 	fmt.Fprintf(os.Stderr, "%d passed, %d failed, %d unsupported.\n", passed, len(results)-passed, unsupported)
