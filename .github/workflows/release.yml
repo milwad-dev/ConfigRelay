@@ -4,14 +4,30 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  release:
-    runs-on: macos-latest
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+          - platform: windows
+            runner: windows-latest
+          - platform: darwin
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    env:
-      UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,11 +36,47 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go mod verify
-      - run: go test -race ./...
-      - run: go vet ./...
-      - run: go test -tags macapp ./...
-      - run: node --test scripts/tray.test.js
-      - run: bash scripts/release.sh
+      - name: Test and vet
+        if: runner.os == 'Linux'
+        run: |
+          go test -race ./...
+          go vet ./...
+          node --test scripts/tray.test.js
+      - name: Test macOS app
+        if: runner.os == 'macOS'
+        run: go test -tags macapp ./...
+      - run: bash scripts/release.sh "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Verify release files and generate checksums
+        run: bash scripts/release.sh checksums
+      - uses: actions/setup-go@v6
+        if: env.UPDATE_PUBLIC_KEY != ''
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Sign versioned checksums
         if: env.UPDATE_PUBLIC_KEY != ''
         env:
@@ -34,6 +86,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(dist/configrelay-{darwin,linux,windows}-{amd64,arm64}.zip dist/ConfigRelay-Desktop-{windows,linux}-{amd64,arm64}.zip dist/ConfigRelay-macOS.zip dist/ConfigRelay-macOS.dmg dist/SHA256SUMS)
-          if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then assets+=(dist/SHA256SUMS.sig); fi
+          cd dist
+          assets=(SHA256SUMS)
+          while read -r digest file; do assets+=("$file"); done < SHA256SUMS
+          if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then assets+=(SHA256SUMS.sig); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"

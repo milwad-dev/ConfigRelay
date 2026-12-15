@@ -270,7 +270,7 @@ open dist/ConfigRelay-macOS.dmg
 
 Use `go run -tags macapp .` for a development window. Use an installed app for background work so its executable remains available to Xray workers. To sign and notarize the app and DMG locally, configure `MAC_SIGN_IDENTITY` with a Developer ID Application identity, `MAC_KEYCHAIN` with its keychain path and `MAC_NOTARY_PROFILE` with a stored notarytool profile. Then run `bash scripts/macos.sh v1.2.3 release` with the actual version. This Apple signing step is separate from updater signatures.
 
-The release workflow accepts stable `vX.Y.Z` tags. It verifies modules, runs race tests and vet, and builds the six portable archives with the tag embedded. Without a configured signing key it publishes checksums and manual-download builds only.
+The release workflow accepts stable `vX.Y.Z` tags. Linux, Windows and macOS builds run in parallel. Each runner verifies modules and builds its own amd64 and arm64 archives. Linux runs race tests, vet and tray tests. macOS tests the native app and packages the universal ZIP and DMG. Once all three jobs pass, a separate Ubuntu job checks for all 12 files, generates one checksum manifest, optionally signs it and publishes the release. Without a configured signing key it publishes checksums and manual-download builds only.
 
 #### Enable signed updates for releases
 
