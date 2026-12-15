@@ -8,6 +8,18 @@ The checker includes [Xray-core](https://github.com/XTLS/Xray-core/tree/eef6e63b
 
 ## Quick start
 
+### Native macOS app and menu bar
+
+On macOS 13 or later, open `ConfigRelay-macOS.dmg`, drag **ConfigRelay** into Applications and launch it. The universal app runs on Apple silicon and Intel Macs. It uses a Cocoa window with an embedded WebKit interface, native file dialogs and the system clipboard. You can also extract `ConfigRelay-macOS.zip`.
+
+Closing the window or pressing **⌘W** keeps ConfigRelay in the menu bar. Click the stacked layers icon to show or hide the window, run or stop a check, copy the last verified links, open software updates or control the background subscription. Click the Dock icon to reopen the window. **⌘Q** quits the app. A separately started background service keeps running until you stop it.
+
+**Start Saved Service** uses the last saved selection. Save at least one selected source in Manual mode to enable it. Changes in the window only reach the service after saving. **Copy Subscription URL** is available while the service runs. The menu's verified count refers to checks in the window. For scheduled checks with the window hidden, prefer the background service because macOS may throttle WebKit timers.
+
+The app reads optional named sources from `~/Library/Application Support/ConfigRelay/sources.txt`. It shares saved settings with the portable GUI. Native app updates require a manual download. Local and default CI builds are ad hoc signed, so macOS may warn that Apple cannot verify the app.
+
+### Portable desktop interface
+
 Extract the ZIP for your system from [GitHub Releases](https://github.com/milwad-dev/ConfigRelay/releases) if available, or [build from source](#build-from-source). Choose `arm64` for Apple silicon or other ARM64 devices and `amd64` for Intel or AMD x86-64 devices.
 
 Open a terminal in the folder containing the executable.
@@ -218,7 +230,17 @@ go test -race ./...
 go vet ./...
 ```
 
-Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six ZIP archives in `dist/` for macOS, Linux, and Windows on amd64 and arm64. Verify them from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six portable ZIP archives in `dist/` for macOS, Linux, and Windows on amd64 and arm64. On macOS the script also builds the app ZIP and DMG. Verify the files from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+
+For the native app alone, use macOS with Xcode command line tools and Swift installed.
+
+```sh
+go test -tags macapp ./...
+bash scripts/macos.sh
+open dist/ConfigRelay-macOS.dmg
+```
+
+Use `go run -tags macapp .` for a development window. Use an installed app for background work so its executable remains available to Xray workers. To sign and notarize the app and DMG locally, configure `MAC_SIGN_IDENTITY` with a Developer ID Application identity, `MAC_KEYCHAIN` with its keychain path and `MAC_NOTARY_PROFILE` with a stored notarytool profile. Then run `bash scripts/macos.sh v1.2.3 release` with the actual version. This Apple signing step is separate from updater signatures.
 
 The release workflow accepts stable `vX.Y.Z` tags. It verifies modules, runs race tests and vet, and builds the six portable archives with the tag embedded. Without a configured signing key it publishes checksums and manual-download builds only.
 

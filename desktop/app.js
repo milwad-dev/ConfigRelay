@@ -32,6 +32,24 @@ async function checkUpdate(install, automatic = false) {
   }
 }
 const scores = new WeakMap();
+const native = window.webkit?.messageHandlers;
+let serviceChecking = false, serviceFailed = false;
+function syncTray() {
+  native?.trayState?.postMessage({
+    checking: !!controller,
+    canRun: !$("run").disabled,
+    verified: rows.length,
+    running, serviceChecking, serviceFailed,
+    canToggle: !controller && !pending && (running || !!(saved && !saved.Auto && saved.Sources?.some(s => s.selected))),
+  });
+}
+if (native?.trayState) {
+  window.relayTray = (action) => {
+    if (action === "service") return void settingsAction(running ? "stop" : "start");
+    if (action === "subscription" && !running) return;
+    if (["run", "copy", "subscription", "updates"].includes(action)) $(action).click();
+  };
+}
 let editing, checkedSources = [];
 let sources = [],
   controller,
@@ -87,6 +105,8 @@ async function api(path, method = "GET", data) {
 function backgroundStatus(status) {
   clearTimeout(statusTimer);
   running = status.Running;
+  serviceChecking = !!status.Checking;
+  serviceFailed = !!status.Failed;
   subscriptionURL = status.URL;
   $("background").hidden = !running;
   $("preferences").hidden = running;
@@ -100,6 +120,7 @@ function backgroundStatus(status) {
       ". The service uses saved settings. Stop it to save changes.";
     statusTimer = setTimeout(pollService, 5000);
   } else if (!auto) $("state").textContent = "Manual";
+  syncTray();
 }
 async function pollService() {
   try {
@@ -122,9 +143,9 @@ async function settingsAction(action) {
   sync();
   notice("");
   try {
-    if (action === "stop") {
-      backgroundStatus(await api("service/stop", "POST"));
-      toast("Background service stopped.");
+    if (action === "stop" || action === "start") {
+      backgroundStatus(await api("service/" + action, "POST"));
+      toast(running ? "Background service started." : "Background service stopped.");
     } else if (action === "forget") {
       await api("settings", "DELETE");
       changed();
@@ -180,6 +201,7 @@ function sync() {
     ? "Clear all"
     : "Select all";
   $("empty").hidden = !!sources.length;
+  syncTray();
 }
 function render() {
   $("sources").replaceChildren();
@@ -314,6 +336,11 @@ $("file").onchange = async (e) => {
   e.target.value = "";
 };
 async function copy(text) {
+  if (native?.copyText) {
+    native.copyText.postMessage(text);
+    toast("Copied to clipboard.");
+    return;
+  }
   try {
     await navigator.clipboard.writeText(text);
     toast("Copied. Import from clipboard in your client.");
@@ -326,6 +353,10 @@ function exportText() {
 }
 $("copy").onclick = () => copy(exportText());
 $("save").onclick = () => {
+  if (native?.saveLinks) {
+    native.saveLinks.postMessage(exportText());
+    return;
+  }
   const link = document.createElement("a");
   link.href = URL.createObjectURL(
     new Blob([exportText()], { type: "text/plain" }),

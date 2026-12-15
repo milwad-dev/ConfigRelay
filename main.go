@@ -242,7 +242,15 @@ func writeAtomic(target string, data []byte) error {
 	return os.Rename(tmp.Name(), target)
 }
 
+// The macOS application build supplies a Cocoa entry point. Worker and
+// service processes always dispatch through the normal command line.
+var bundleMain func()
+
 func main() {
+	if bundleMain != nil && len(os.Args) == 1 {
+		bundleMain()
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "internal-xray-check" {
 		if !runXrayWorker(os.Stdin) {
 			os.Exit(1)

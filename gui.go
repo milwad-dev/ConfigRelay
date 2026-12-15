@@ -258,13 +258,23 @@ func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	if flags.NArg() != 0 {
 		return errors.New("see configrelay gui -help")
 	}
+	return openDesktop(*file, probe, transport, func(server *http.Server, l net.Listener, address string) error {
+		if err := launchDesktop(address); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "ConfigRelay is running locally. Press Ctrl+C to stop.")
+		return server.Serve(l)
+	})
+}
+
+func openDesktop(file string, probe httpsProbe, transport http.RoundTripper, start func(*http.Server, net.Listener, string) error) error {
 	var input io.Reader = os.Stdin
-	if *file != "-" {
-		f, err := os.Open(*file)
+	if file != "-" {
+		f, err := os.Open(file)
 		if err == nil {
 			defer f.Close()
 			input = f
-		} else if *file == "sources.txt" && errors.Is(err, os.ErrNotExist) {
+		} else if file == "sources.txt" && errors.Is(err, os.ErrNotExist) {
 			input = nil
 		} else {
 			return err
@@ -289,10 +299,5 @@ func gui(args []string, probe httpsProbe, transport http.RoundTripper) error {
 	defer l.Close()
 	d.host = l.Addr().String()
 	server := http.Server{Handler: d.handler(), MaxHeaderBytes: 32 << 10, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	if err = launchDesktop("http://" + d.host + "/#" + d.token); err != nil {
-		return err
-	}
-	fmt.Fprintln(os.Stderr, "ConfigRelay is running locally. Press Ctrl+C to stop.")
-
-	return server.Serve(l)
+	return start(&server, l, "http://"+d.host+"/#"+d.token)
 }

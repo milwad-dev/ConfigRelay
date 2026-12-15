@@ -12,6 +12,13 @@ if [[ -n "$key" && ! "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
   exit 1
 fi
 mkdir -p dist
+artifacts=(configrelay-{darwin,linux,windows}-{amd64,arm64}.zip)
+if [[ $(uname -s) == Darwin ]]; then
+  appVersion="$version"
+  if [[ "$appVersion" == dev ]]; then appVersion=0.0.0; fi
+  MAC_DIST=dist bash scripts/macos.sh "$appVersion" "${MAC_SIGN_MODE:-local}"
+  artifacts+=(ConfigRelay-macOS.zip ConfigRelay-macOS.dmg)
+fi
 stage=$(mktemp -d)
 trap 'rm -f "$stage/configrelay" "$stage/configrelay.exe"; rmdir "$stage"' EXIT
 for platform in darwin linux windows; do
@@ -28,4 +35,4 @@ for platform in darwin linux windows; do
   done
 done
 cd dist
-shasum -a 256 configrelay-{darwin,linux,windows}-{amd64,arm64}.zip > SHA256SUMS
+shasum -a 256 "${artifacts[@]}" > SHA256SUMS
