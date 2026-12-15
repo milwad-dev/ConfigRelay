@@ -36,4 +36,5 @@ jobs:
         if: runner.os == 'Linux'
         env:
           CONFIGRELAY_DESKTOP_SMOKE: '1'
+          NO_AT_BRIDGE: '1'
         run: dbus-run-session -- xvfb-run -a go test -count=1 -tags desktop .

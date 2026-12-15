@@ -15,7 +15,7 @@ import (
 //go:embed linux/window.py
 var gtkShell string
 
-//go:embed macos/icon.svg
+//go:embed linux/icon.png
 var desktopIcon []byte
 
 func nativeWindow(address string) error {

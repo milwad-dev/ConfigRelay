@@ -52,7 +52,7 @@ for platform in darwin linux windows; do
         flags="$flags -H=windowsgui"
         extras+=("$stage/Windows-Licenses.txt")
       else
-        extras+=(linux/install.sh macos/icon.svg)
+        extras+=(linux/install.sh linux/icon.png)
       fi
       echo "Building $name"
       CGO_ENABLED=0 GOOS="$platform" GOARCH="$arch" go build -tags desktop -trimpath -ldflags "$flags" -o "$stage/desktop/$executable" .

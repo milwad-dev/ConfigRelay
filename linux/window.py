@@ -7,9 +7,11 @@ from urllib.parse import urlsplit
 
 import gi
 
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, GdkPixbuf, Gio, Gtk, WebKit2
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, WebKit2
 
 try:
     gi.require_version("AyatanaAppIndicator3", "0.1")
@@ -19,13 +21,21 @@ except (ImportError, ValueError):
 
 address = sys.stdin.buffer.readline().decode().strip()
 origin = urlsplit(address).netloc
-icon_dir = tempfile.TemporaryDirectory(prefix="configrelay-")
-icon_path = os.path.join(icon_dir.name, "configrelay.svg")
-with open(icon_path, "wb") as icon:
-    icon.write(sys.stdin.buffer.read())
-pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(icon_path, 64, 64)
+icon_data = sys.stdin.buffer.read()
 window = Gtk.Window(title="ConfigRelay")
-window.set_icon(pixbuf)
+try:
+    # AppIndicator needs a file that stays available for the life of the tray.
+    icon_dir = tempfile.TemporaryDirectory(prefix="configrelay-")
+    icon_path = os.path.join(icon_dir.name, "configrelay.png")
+    with open(icon_path, "wb") as icon:
+        icon.write(icon_data)
+    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(icon_path, 64, 64)
+except (GLib.Error, OSError):
+    pixbuf = None
+    icon_path = "network-workgroup"
+    window.set_icon_name(icon_path)
+else:
+    window.set_icon(pixbuf)
 window.set_default_size(1120, 760)
 window.set_size_request(460, 420)
 window.set_position(Gtk.WindowPosition.CENTER)
@@ -101,7 +111,10 @@ if Indicator:
     tray.set_menu(menu)
     tray.set_status(Indicator.IndicatorStatus.ACTIVE)
 else:
-    tray = Gtk.StatusIcon.new_from_pixbuf(pixbuf)
+    if pixbuf is None:
+        tray = Gtk.StatusIcon.new_from_icon_name(icon_path)
+    else:
+        tray = Gtk.StatusIcon.new_from_pixbuf(pixbuf)
     tray.set_tooltip_text("ConfigRelay")
     tray.connect("activate", lambda _: toggle())
     tray.connect("popup-menu", lambda _, button, time:

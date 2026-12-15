@@ -6,9 +6,9 @@ cd "$(dirname "$0")"
   exit 1
 }
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
-mkdir -p "$HOME/.local/bin" "$data/applications" "$data/icons/hicolor/scalable/apps"
+mkdir -p "$HOME/.local/bin" "$data/applications" "$data/icons/hicolor/128x128/apps"
 install -m 755 ConfigRelay "$HOME/.local/bin/ConfigRelay"
-install -m 644 icon.svg "$data/icons/hicolor/scalable/apps/configrelay.svg"
+install -m 644 icon.png "$data/icons/hicolor/128x128/apps/configrelay.png"
 cat > "$data/applications/dev.milwad.ConfigRelay.desktop" <<EOF
 [Desktop Entry]
 Type=Application
