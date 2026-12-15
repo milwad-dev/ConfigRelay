@@ -68,6 +68,9 @@ func TestPlaintextTunnels(t *testing.T) {
 					return
 				}
 				io.WriteString(inner, "HTTP/1.1 204 No Content\r\n\r\n")
+				// Closing the outer transport immediately can interrupt the
+				// response while Xray still has it queued for delivery.
+				io.Copy(io.Discard, inner)
 			}
 			listener, err := net.Listen("tcp4", "127.0.0.1:0")
 			if err != nil {

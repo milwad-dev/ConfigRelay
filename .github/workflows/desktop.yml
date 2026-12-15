@@ -1,0 +1,39 @@
+name: Native desktop smoke tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: node --test scripts/tray.test.js
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1
+      - run: go vet -tags desktop ./...
+      - name: Exercise WebView2 window
+        if: runner.os == 'Windows'
+        env:
+          CONFIGRELAY_DESKTOP_SMOKE: '1'
+        run: go test -count=1 -tags desktop .
+      - name: Exercise GTK window under Xvfb
+        if: runner.os == 'Linux'
+        env:
+          CONFIGRELAY_DESKTOP_SMOKE: '1'
+        run: dbus-run-session -- xvfb-run -a go test -count=1 -tags desktop .

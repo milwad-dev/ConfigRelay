@@ -32,7 +32,20 @@ async function checkUpdate(install, automatic = false) {
   }
 }
 const scores = new WeakMap();
-const native = window.webkit?.messageHandlers;
+// WebView2 has a single message channel. WKWebView and WebKitGTK expose
+// individual named handlers. Browser sessions keep their normal controls.
+const webview = window.chrome?.webview;
+const native = webview ? Object.fromEntries(
+  ["trayState", "copyText", "saveLinks", "releases"].map(name => [
+    name, { postMessage: body => webview.postMessage(JSON.stringify({token, name, body})) },
+  ]),
+) : window.webkit?.messageHandlers;
+if (native?.releases) {
+  $("releases").onclick = event => {
+    event.preventDefault();
+    native.releases.postMessage("open");
+  };
+}
 let serviceChecking = false, serviceFailed = false;
 function syncTray() {
   native?.trayState?.postMessage({

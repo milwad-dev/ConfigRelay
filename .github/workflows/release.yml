@@ -34,6 +34,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(dist/configrelay-{darwin,linux,windows}-{amd64,arm64}.zip dist/ConfigRelay-macOS.zip dist/ConfigRelay-macOS.dmg dist/SHA256SUMS)
+          assets=(dist/configrelay-{darwin,linux,windows}-{amd64,arm64}.zip dist/ConfigRelay-Desktop-{windows,linux}-{amd64,arm64}.zip dist/ConfigRelay-macOS.zip dist/ConfigRelay-macOS.dmg dist/SHA256SUMS)
           if [[ -n "$UPDATE_PUBLIC_KEY" ]]; then assets+=(dist/SHA256SUMS.sig); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${assets[@]}"

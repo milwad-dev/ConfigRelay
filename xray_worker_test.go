@@ -44,6 +44,9 @@ func TestXrayWebSocket(t *testing.T) {
 			return
 		}
 		io.WriteString(inner, "HTTP/1.1 204 No Content\r\n\r\n")
+		// Let Xray finish forwarding the response before the WebSocket
+		// handler closes the outer connection. The fixture deadline bounds this.
+		io.Copy(io.Discard, inner)
 	}}
 	server.StartTLS()
 	defer server.Close()

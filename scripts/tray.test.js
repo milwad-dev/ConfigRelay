@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-test("tray actions use saved service settings and keep secrets out of status", async () => {
+for (const bridge of ["WebKit", "WebView2"]) {
+test(bridge + " tray actions use saved settings and keep secrets out of status", async () => {
   const elements = {};
   const getElementById = id => elements[id] ??= {
     replaceChildren() {}, append() {}, setAttribute() {},
@@ -15,11 +16,20 @@ test("tray actions use saved service settings and keep secrets out of status", a
   const window = { webkit: { messageHandlers: {
     trayState: handler(states), copyText: handler(copies), saveLinks: handler(files),
   } } };
+  if (bridge === "WebView2") {
+    const handlers = window.webkit.messageHandlers;
+    delete window.webkit;
+    window.chrome = { webview: { postMessage(message) {
+      const { name, token, body } = JSON.parse(message);
+      assert.equal(token, "test-session");
+      handlers[name].postMessage(body);
+    } } };
+  }
   const address = "http://127.0.0.1:17891/fixture";
   const context = vm.createContext({
     window, document: { getElementById, createElement: () => getElementById(Symbol()) },
-    location: { hash: "" }, history: { replaceState() {} },
-    sessionStorage: { getItem() {} }, setTimeout() {}, clearTimeout() {},
+    location: { hash: "#test-session" }, history: { replaceState() {} },
+    sessionStorage: { getItem() {}, setItem() {} }, setTimeout() {}, clearTimeout() {},
     fetch: async path => {
       calls.push(path);
       const data = {
@@ -58,3 +68,4 @@ test("tray actions use saved service settings and keep secrets out of status", a
   assert.equal(states.at(-1).running, false);
   assert(!JSON.stringify(states).includes("fixture"));
 });
+}

@@ -242,7 +242,7 @@ func writeAtomic(target string, data []byte) error {
 	return os.Rename(tmp.Name(), target)
 }
 
-// The macOS application build supplies a Cocoa entry point. Worker and
+// Desktop builds supply a native window entry point. Worker and
 // service processes always dispatch through the normal command line.
 var bundleMain func()
 

@@ -20,7 +20,16 @@ if [[ $(uname -s) == Darwin ]]; then
   artifacts+=(ConfigRelay-macOS.zip ConfigRelay-macOS.dmg)
 fi
 stage=$(mktemp -d)
-trap 'rm -f "$stage/configrelay" "$stage/configrelay.exe"; rmdir "$stage"' EXIT
+mkdir "$stage/desktop"
+trap 'rm -rf -- "$stage"' EXIT
+go mod download github.com/jchv/go-webview2 github.com/jchv/go-winloader github.com/lxn/win
+for module in github.com/jchv/go-webview2 github.com/jchv/go-winloader github.com/lxn/win; do
+  dir=$(go list -m -f '{{.Dir}}' "$module")
+  cat "$dir"/LICENSE* >> "$stage/Windows-Licenses.txt"
+  if [[ "$module" == github.com/jchv/go-webview2 ]]; then
+    cat "$dir/webviewloader/sdk/LICENSE.txt" >> "$stage/Windows-Licenses.txt"
+  fi
+done
 for platform in darwin linux windows; do
   for arch in amd64 arm64; do
     binary=configrelay
@@ -32,6 +41,24 @@ for platform in darwin linux windows; do
     CGO_ENABLED=0 GOOS="$platform" GOARCH="$arch" go build -trimpath -ldflags "-X main.version=$version -X main.updateKey=$key" -o "$stage/$binary" .
     zip -qj "$stage/$name" "$stage/$binary" README.md
     mv "$stage/$name" dist/
+    if [[ "$platform" != darwin ]]; then
+      name="ConfigRelay-Desktop-$platform-$arch.zip"
+      artifacts+=("$name")
+      executable=ConfigRelay
+      flags="-X main.version=$version"
+      extras=()
+      if [[ "$platform" == windows ]]; then
+        executable=ConfigRelay.exe
+        flags="$flags -H=windowsgui"
+        extras+=("$stage/Windows-Licenses.txt")
+      else
+        extras+=(linux/install.sh macos/icon.svg)
+      fi
+      echo "Building $name"
+      CGO_ENABLED=0 GOOS="$platform" GOARCH="$arch" go build -tags desktop -trimpath -ldflags "$flags" -o "$stage/desktop/$executable" .
+      zip -qj "$stage/$name" "$stage/desktop/$executable" README.md "${extras[@]}"
+      mv "$stage/$name" dist/
+    fi
   done
 done
 cd dist

@@ -8,6 +8,25 @@ The checker includes [Xray-core](https://github.com/XTLS/Xray-core/tree/eef6e63b
 
 ## Quick start
 
+### Native Windows and Linux apps
+
+Choose the **Desktop** ZIP for your system and processor. The desktop builds open an embedded window without a separate browser. Use the portable CLI archives for terminal commands. The native archives require manual upgrades.
+
+| System | Archive | How to start |
+| --- | --- | --- |
+| Windows x64 or ARM64 | `ConfigRelay-Desktop-windows-amd64.zip` or `ConfigRelay-Desktop-windows-arm64.zip` | Extract and double-click `ConfigRelay.exe`. Install the Microsoft Edge WebView2 Runtime if prompted. |
+| Linux x64 or ARM64 | `ConfigRelay-Desktop-linux-amd64.zip` or `ConfigRelay-Desktop-linux-arm64.zip` | Extract and run `./ConfigRelay`. Run `sh install.sh` from the extracted folder to install the executable and application launcher for your user. |
+
+On Windows, click the notification area icon to restore the window or right-click it for the menu. Linux uses Ayatana AppIndicator with a GTK status icon fallback. On GNOME, enable a status indicator extension if your desktop hides tray icons. Closing the window hides it when a tray is available. If no host is detected, closing exits the app. **Quit ConfigRelay** leaves a separately started background service running.
+
+The menu can show or hide the window, run or stop checks, copy verified links, control the saved background service, copy the private subscription URL, and open software updates. Save a selected source in Manual mode to enable **Start Saved Service**. The verified count refers to the current window. Both apps use the same local settings as the portable GUI. Optional named sources come from `%AppData%\ConfigRelay\sources.txt` or `$XDG_CONFIG_HOME/ConfigRelay/sources.txt` (normally `~/.config/ConfigRelay/sources.txt`).
+
+The Linux executable embeds the GTK shell and needs system Python 3 at `/usr/bin/python3`, PyGObject, GTK 3 and WebKitGTK 4.1. On Ubuntu 24.04, install the runtime dependencies with
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-ayatanaappindicator3-0.1
+```
+
 ### Native macOS app and menu bar
 
 On macOS 13 or later, open `ConfigRelay-macOS.dmg`, drag **ConfigRelay** into Applications and launch it. The universal app runs on Apple silicon and Intel Macs. It uses a Cocoa window with an embedded WebKit interface, native file dialogs and the system clipboard. You can also extract `ConfigRelay-macOS.zip`.
@@ -230,7 +249,16 @@ go test -race ./...
 go vet ./...
 ```
 
-Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six portable ZIP archives in `dist/` for macOS, Linux, and Windows on amd64 and arm64. On macOS the script also builds the app ZIP and DMG. Verify the files from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+Run `bash scripts/release.sh` with Go, zip, and shasum installed to build six portable ZIP archives and four Linux and Windows desktop ZIPs in `dist/` for amd64 and arm64. On macOS the script also builds the app ZIP and DMG. Verify the files from inside `dist/` with `shasum -a 256 -c SHA256SUMS`.
+
+To build the native interface directly on Linux or Windows, use the matching command below. Keep the executable in a stable location so workers and background services can start it again.
+
+```sh
+# Linux
+go build -tags desktop -o ConfigRelay .
+# Windows PowerShell
+go build -tags desktop -ldflags "-H=windowsgui" -o ConfigRelay.exe .
+```
 
 For the native app alone, use macOS with Xcode command line tools and Swift installed.
 
