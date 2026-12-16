@@ -660,6 +660,7 @@ async function init() {
     defaultChannels = channels;
     updateInfo(await api("version"));
     saved = await api("settings").catch(err => { notice(err.message); return null; });
+    $("plaintext").checked = saved?.AllowPlaintext ?? true;
     const items = saved?.Sources || [];
     sources = names.map((name) => ({
       title: name,
@@ -681,7 +682,6 @@ async function init() {
       $("transport").value = saved.Transport;
       $("endpoint").value = saved.Endpoint || "";
       $("retries").value = saved.Retries || 0;
-      $("plaintext").checked = saved.AllowPlaintext;
       $("autoUpdate").checked = !!saved.AutoUpdate;
       $("minutes").value = saved.Minutes;
       $("mode").value = saved.Auto ? "window" : "manual";

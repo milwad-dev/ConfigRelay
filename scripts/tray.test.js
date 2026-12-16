@@ -136,10 +136,12 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
     return previousFetch(path);
   };
   await vm.runInContext("init()", context);
+  assert.equal(vm.runInContext("options().AllowPlaintext", context), true);
   assert.equal(vm.runInContext("sources.length === 4 && sources.every(s => s.selected)", context), true);
   assert.equal(elements.addDefaults.hidden, true);
-  profile = { Sources: [] };
+  profile = { Sources: [], AllowPlaintext: false };
   await vm.runInContext("init()", context);
+  assert.equal(vm.runInContext("options().AllowPlaintext", context), false);
   assert.equal(vm.runInContext("sources.length", context), 0);
   assert.equal(elements.addDefaults.hidden, false);
 });
