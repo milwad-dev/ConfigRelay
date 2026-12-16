@@ -43,6 +43,8 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
       calls.push(path);
       const data = {
         "/api/sources": ["feed"],
+        "/api/defaults": ["FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"].map(title =>
+          ({ title, address: "https://t.me/" + title, selected: true })),
         "/api/version": { Current: "dev" },
         "/api/settings": { TelegramLimit: 50, CacheMinutes: 45, StrictSources: true, Sources: [{ name: "feed", selected: true, minutes: 25 }] },
         "/api/service/status": { Running: false },
@@ -55,6 +57,8 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   vm.runInContext(fs.readFileSync("desktop/app.js", "utf8"), context);
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
+  assert.equal(vm.runInContext("sources.length", context), 1);
+  assert.equal(elements.addDefaults.hidden, false);
   assert.equal(vm.runInContext("options().TelegramLimit", context), 50);
   assert.equal(vm.runInContext("options().CacheMinutes", context), 45);
   assert.equal(vm.runInContext("options().StrictSources", context), true);
@@ -83,6 +87,11 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   assert.equal(calls.at(-1), "/api/service/stop");
   assert.equal(states.at(-1).running, false);
   assert(!JSON.stringify(states).includes("fixture"));
+  vm.runInContext('sources.push({address:"https://t.me/s/freakconfig/",selected:false})', context);
+  elements.addDefaults.click();
+  assert.equal(vm.runInContext("sources.length", context), 5);
+  assert.equal(vm.runInContext("sources[1].selected", context), false);
+  assert.equal(elements.addDefaults.hidden, true);
   vm.runInContext(`
     update({total:1, unsupported:1});
     update({passed:false});
@@ -109,5 +118,20 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   assert.equal(elements.issues.hidden, true);
   elements.save.click();
   assert.equal(files.at(-1), "fixture-link\n");
+
+  const previousFetch = context.fetch;
+  let profile = null;
+  context.fetch = async path => {
+    if (path === "/api/sources") return { ok: true, json: async () => [] };
+    if (path === "/api/settings") return { ok: true, json: async () => profile };
+    return previousFetch(path);
+  };
+  await vm.runInContext("init()", context);
+  assert.equal(vm.runInContext("sources.length === 4 && sources.every(s => s.selected)", context), true);
+  assert.equal(elements.addDefaults.hidden, true);
+  profile = { Sources: [] };
+  await vm.runInContext("init()", context);
+  assert.equal(vm.runInContext("sources.length", context), 0);
+  assert.equal(elements.addDefaults.hidden, false);
 });
 }

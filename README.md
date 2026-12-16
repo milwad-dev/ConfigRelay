@@ -48,7 +48,7 @@ Open a terminal in the folder containing the executable.
 | macOS or Linux | `./configrelay gui` |
 | Windows PowerShell | `.\configrelay.exe gui` |
 
-1. Choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
+1. Start with the default Telegram channels or choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
 2. Select the sources you trust and click **Run check**. Watch the progress or stop the check at any time.
 3. Choose **Copy links** to copy all passing links in ranked order, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
 
@@ -57,6 +57,10 @@ The interface opens in a Chrome, Chromium, or Edge app window when available, wi
 A failed or stopped check leaves the previous results available in the window. Reloading clears those results and unsaved edits. You can also load [a source list](#collect-from-subscriptions-and-telegram) with `./configrelay gui -input my-sources.txt`.
 
 ### Manage sources and compare reliability
+
+With no saved profile or source file, the desktop app starts with [FreakConfig](https://t.me/FreakConfig), [ZibaNabz](https://t.me/ZibaNabz), [VmessProtocol](https://t.me/VmessProtocol) and [v2rayngvpn](https://t.me/v2rayngvpn) selected. Review these third-party sources before choosing **Run check**. ConfigRelay extracts VLESS links only.
+
+For an existing profile, choose **Add default channels** under **Sources** to add missing channels without changing existing selections. Choose **Save settings** to keep additions or removals. CLI collection still uses your own source file.
 
 Give each subscription, Telegram channel or pasted list a display name. **Edit** changes a name, URL or pasted contents. **Remove** drops the source from the window. Choose **Save settings** to keep changes. For sources defined in `sources.txt`, edit the file and reopen the GUI. **Check only** runs a single source without changing the selected checkboxes.
 

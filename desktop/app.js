@@ -88,6 +88,7 @@ if (native?.trayState) {
 }
 let editing, checkedSources = [];
 let diagnostics = [], issueHosts = {}, batch = "", batchSources = [], activeFilter = "Passed";
+let defaultChannels = [];
 let sources = [],
   controller,
   rows = [],
@@ -240,6 +241,20 @@ function toast(text) {
   $("toast").textContent = text;
   timer = setTimeout(() => ($("toast").hidden = true), 3500);
 }
+function missingChannels() {
+  const present = new Set(sources.map(s =>
+    s.address?.match(/^https:\/\/t\.me\/(?:s\/)?([a-z0-9_]+)\/?(?:\?.*)?$/i)?.[1].toLowerCase()
+  ));
+  return defaultChannels.filter(s => !present.has(s.title.toLowerCase()));
+}
+$("addDefaults").onclick = () => {
+  const missing = missingChannels();
+  if (sources.length + missing.length > 64) return notice("Remove a source first. Maximum 64 sources.");
+  changed();
+  sources.push(...missing.map(s => ({ ...s })));
+  render();
+  toast("Default channels added. Save settings to keep them.");
+};
 function sync() {
   const any = sources.some((s) => s.selected);
   $("run").disabled = pending || (!controller && !any);
@@ -249,6 +264,7 @@ function sync() {
   for (const button of $("issueRows").querySelectorAll("button"))
     button.disabled = $("retryAll").disabled;
   $("stopService").disabled = pending || !!controller;
+  $("addDefaults").hidden = !missingChannels().length;
   $("all").hidden = sources.length < 2;
   $("all").textContent = sources.every((s) => s.selected)
     ? "Clear all"
@@ -622,7 +638,8 @@ async function runCheck(only, retry = 0) {
 };
 async function init() {
   try {
-    const names = await api("sources");
+    const [names, channels] = await Promise.all([api("sources"), api("defaults")]);
+    defaultChannels = channels;
     updateInfo(await api("version"));
     saved = await api("settings").catch(err => { notice(err.message); return null; });
     const items = saved?.Sources || [];
@@ -633,6 +650,7 @@ async function init() {
       selected: items.find(s => s.name === name)?.selected ?? !saved,
     }));
     sources.push(...items.filter(s => !s.name));
+    if (!saved && !names.length) sources = defaultChannels.map(s => ({ ...s }));
     if (saved) {
       $("telegramLimit").value = saved.TelegramLimit || 10;
       $("cacheMinutes").value = saved.CacheMinutes ?? 180;

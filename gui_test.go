@@ -105,3 +105,25 @@ func TestDesktopCancel(t *testing.T) {
 		t.Fatal("cancel did not stop worker")
 	}
 }
+
+func TestDefaultChannels(t *testing.T) {
+	d := fixtureDesktop()
+	channels := d.defaultChannels()
+	if len(channels) != 4 {
+		t.Fatal("expected four default channels")
+	}
+	for i, name := range []string{"FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"} {
+		c := channels[i]
+		if !c.Selected || c.Title != name || c.Address != "https://t.me/"+name {
+			t.Fatal("incorrect default channel")
+		}
+	}
+	sources, err := parseSources(strings.NewReader("one https://t.me/s/freakconfig/\ntwo https://t.me/ZibaNabz/12"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.sources = sources
+	if got := d.defaultChannels(); len(got) != 3 || got[0].Title != "ZibaNabz" {
+		t.Fatal("channel and single post must be distinguished")
+	}
+}

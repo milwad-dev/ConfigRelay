@@ -119,6 +119,23 @@ func (d *desktop) selected(s selection) ([]source, error) {
 	return sources, nil
 }
 
+// Offer public channels as editable sources without disclosing file URLs.
+func (d *desktop) defaultChannels() []savedSource {
+	included := map[string]bool{}
+	for _, src := range d.sources {
+		if src.post == "" {
+			included[strings.ToLower(src.channel)] = true
+		}
+	}
+	channels := []savedSource{}
+	for _, name := range []string{"FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"} {
+		if !included[strings.ToLower(name)] {
+			channels = append(channels, savedSource{Title: name, Address: "https://t.me/" + name, Selected: true})
+		}
+	}
+	return channels
+}
+
 func (d *desktop) handler() http.Handler {
 	root, _ := fs.Sub(desktopFiles, "desktop")
 	assets := http.FileServerFS(root)
@@ -146,6 +163,9 @@ func (d *desktop) handler() http.Handler {
 			d.settings(w, r)
 		case "POST /api/service/status", "POST /api/service/start", "POST /api/service/stop":
 			d.serviceAPI(w, r)
+		case "GET /api/defaults":
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(d.defaultChannels())
 		case "GET /api/sources":
 			names := make([]string, 0, len(d.sources))
 			for _, src := range d.sources {
