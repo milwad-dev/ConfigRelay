@@ -67,7 +67,29 @@ Give each subscription, Telegram channel or pasted list a display name. **Edit**
 - **Source pass rate** is the percentage of unique checked links that passed the last GUI check for that source. Unsupported and filtered links count toward links found but stay out of the denominator. A shared link is checked once and credited to every source that supplied it. The verified table lists those sources under the server.
 - **Link reliability** is the percentage of scheduled probes that passed. In Reliability mode, 3/3 scores 100% and 2/3 scores 67%. Fewer than two successes exclude the link. Ties use mean successful latency. Latency mode runs just one probe.
 
-Scores are snapshots of individual checks. They reset when you reload the window. Use the same filter and ranking mode when comparing sources.
+Source pass rates and three-probe reliability percentages describe the current check. Use the same filter and ranking mode when comparing sources.
+
+### Persistent history and Smart ranking
+
+Choose **Keep history** in **Check settings**. New desktop setups start with 30 days. Existing profiles without a history setting start with recording off. Select 7, 30, 90 or 365 days, or choose **Off** to stop recording. Choose **Save settings** to reuse your choices in the window or background service.
+
+Enter a **Network profile** such as Home or Work before checking. Profiles are case-insensitive, and a blank name uses the default profile. ConfigRelay does not detect network changes. Use the same name when returning to a network.
+
+- Open **History** to search by server or link ID, view current and average successful latency, 24-hour and 7-day pass rates, consecutive passes and the last success time. Each chart shows up to 24 checks in time order. Click the score under a verified server to open its history.
+- **Favorite** bookmarks a link for filtering. **Pin** promotes it on the next Smart check. Neither action can make a failed or missing link eligible for export.
+- **Smart** runs one scheduled probe per link and enables history if needed. Among current passes, pins come first, then higher scores, then lower current latency. Latency and Reliability retain their existing ordering. If the database is unavailable, the checker warns and uses the current results.
+- Each completed link check contributes one observation, including failures. Automatic retries and the three probes in Reliability mode still count as one check. Manual retries record only the links checked again. Unsupported and filtered links are excluded.
+
+The score out of 100 gives up to 70 points for stability, 20 for mean successful latency and 10 for freshness. Checks in the last day carry four times the weight of older checks, and the rest of the last week carries double weight. One prior success and one prior failure temper small samples. A 500 ms mean earns 10 latency points. Freshness halves each day since the last success. A link with no successes scores zero.
+
+The desktop app, background service and CLI share `history.sqlite` in the desktop settings directory. The database stores network profile names, server addresses, transport, a SHA-256 identifier of the link without its label, check times, outcomes, latency, favorites and pins. It omits VLESS credentials, subscription URLs, labels and raw errors. Treat the local database as private. Expired samples are removed on the next history access. Entries and their preferences disappear when their last sample expires. **Clear this network’s history** deletes records for the selected profile. **Forget settings** leaves history intact.
+
+The CLI records history only when requested. Both `check` and `serve` accept `-history-days` (1–365), `-network` and `-smart`. Smart defaults to 30 days and cannot be combined with `-reliability`.
+
+```sh
+./configrelay check -input configs.txt -smart -network Home -history-days 30
+./configrelay serve -input sources.txt -smart -network Home
+```
 
 ### Save sources and schedule checks
 
@@ -79,7 +101,7 @@ Choose sources and check settings, then use **Refresh schedule**. Saving explici
 | While open | Run immediately, repeat while the window stays open and run again on reopening. Editing pauses automatic checks until you save. Browser timers can be delayed in inactive windows. |
 | In background | **Save and start service** runs a separate process that refreshes a private subscription even after the GUI closes. Use **Copy subscription URL** in the schedule panel and add it to your client. |
 
-The background service runs immediately and then on schedule until stopped, logout or restart. It does not install a login item. Use **Stop service** before changing saved settings. Manual checks in the GUI only update its results table. The service uses the saved snapshot independently, including URLs resolved from named sources at save time. Reopen the GUI with the same source file to restore those names. Save again to update the snapshot after editing the file.
+The background service runs immediately and then on schedule until stopped, logout or restart. It does not install a login item. Use **Stop service** before changing saved settings. Manual checks in the GUI update its results table and any enabled history. They leave the background subscription unchanged. The service uses the saved snapshot independently, including URLs resolved from named sources at save time. Reopen the GUI with the same source file to restore those names. Save again to update the snapshot after editing the file.
 
 You can also manage the saved profile from the CLI. Use a built binary for background runs so Xray workers can still launch after closing the GUI.
 

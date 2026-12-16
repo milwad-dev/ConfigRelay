@@ -46,7 +46,7 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
         "/api/defaults": ["FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"].map(title =>
           ({ title, address: "https://t.me/" + title, selected: true })),
         "/api/version": { Current: "dev" },
-        "/api/settings": { TelegramLimit: 50, CacheMinutes: 45, StrictSources: true, Sources: [{ name: "feed", selected: true, minutes: 25 }] },
+        "/api/settings": { Network: "Home", Smart: true, HistoryDays: 90, TelegramLimit: 50, CacheMinutes: 45, StrictSources: true, Sources: [{ name: "feed", selected: true, minutes: 25 }] },
         "/api/service/status": { Running: false },
         "/api/service/start": { Running: true, Checking: true, URL: address },
         "/api/service/stop": { Running: false },
@@ -59,6 +59,15 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   await settle();
   assert.equal(vm.runInContext("sources.length", context), 1);
   assert.equal(elements.addDefaults.hidden, false);
+  assert.equal(vm.runInContext("options().Network", context), "Home");
+  assert.equal(vm.runInContext("options().HistoryDays", context), 90);
+  assert.equal(vm.runInContext("options().Smart", context), true);
+  elements.historyDays.value = "0";
+  elements.historyDays.onchange();
+  assert.equal(elements.ranking.value, "speed");
+  elements.ranking.value = "smart";
+  elements.ranking.onchange();
+  assert.equal(elements.historyDays.value, "30");
   assert.equal(vm.runInContext("options().TelegramLimit", context), 50);
   assert.equal(vm.runInContext("options().CacheMinutes", context), 45);
   assert.equal(vm.runInContext("options().StrictSources", context), true);

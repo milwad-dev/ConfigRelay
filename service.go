@@ -47,6 +47,7 @@ func serviceProfile(dir string) (*profile, error) {
 
 func (d *desktop) refreshFeed(ctx context.Context, p profile, f *feed) (int, error) {
 	s := p.selection()
+	s.historyDir = d.dir
 	sources, err := d.selected(s)
 	if err != nil {
 		return 0, err

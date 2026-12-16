@@ -20,6 +20,8 @@ func supported(u *url.URL) bool {
 }
 
 type result struct {
+	history             *linkHistory
+	observed            bool
 	id, probes, retries int
 	failure             failure
 	successes           int
@@ -45,6 +47,10 @@ func checkWithProgress(parent context.Context, input io.Reader, timeout time.Dur
 }
 
 type checkOptions struct {
+	Smart          bool
+	HistoryDays    int
+	Network        string
+	historyDir     string
 	AllowPlaintext bool
 	Reliability    bool
 	Transport      string
@@ -53,6 +59,9 @@ type checkOptions struct {
 }
 
 func (o *checkOptions) flags(flags *flag.FlagSet) {
+	flags.BoolVar(&o.Smart, "smart", false, "rank by pinned status and historical performance (enables history)")
+	flags.IntVar(&o.HistoryDays, "history-days", 0, "retain network history for 1-365 days (default off, 30 with -smart)")
+	flags.StringVar(&o.Network, "network", "", "local history profile name")
 	flags.StringVar(&o.Endpoint, "endpoint", "", "HTTPS 204 endpoint: auto, connectivitycheck.gstatic.com or www.gstatic.com")
 	flags.IntVar(&o.Retries, "retries", 0, "extra attempts per probe for transient failures (0-2)")
 	flags.BoolVar(&o.Reliability, "reliability", false, "rank by success rate across three probes, then mean latency")
@@ -61,6 +70,9 @@ func (o *checkOptions) flags(flags *flag.FlagSet) {
 }
 
 func (o checkOptions) valid() bool {
+	if o.HistoryDays < 0 || o.HistoryDays > 365 || !validNetwork(o.Network) || o.Smart && o.Reliability {
+		return false
+	}
 	if o.Retries < 0 || o.Retries > 2 {
 		return false
 	}
@@ -109,6 +121,7 @@ func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.
 }
 
 type checkBatch struct {
+	historyWarning string
 	checkOptions
 	results  []result
 	skipped  []diagnostic
@@ -126,6 +139,15 @@ func (b *checkBatch) diagnostics() []diagnostic {
 }
 
 func (o checkOptions) prepare(input io.Reader) (*checkBatch, error) {
+	if o.Smart && o.Reliability {
+		return nil, errors.New("choose either smart or reliability ranking")
+	}
+	if o.HistoryDays < 0 || o.HistoryDays > 365 || !validNetwork(o.Network) {
+		return nil, errors.New("invalid history days or network name")
+	}
+	if o.Smart && o.HistoryDays == 0 {
+		o.HistoryDays = 30
+	}
 	if o.Retries < 0 || o.Retries > 2 {
 		return nil, errors.New("retries must be between 0 and 2")
 	}
@@ -193,7 +215,7 @@ func (b *checkBatch) execute(parent context.Context, timeout time.Duration, conc
 				if parent.Err() != nil {
 					return
 				}
-				*r = result{id: r.id, proxy: r.proxy, link: r.link}
+				*r = result{observed: true, id: r.id, proxy: r.proxy, link: r.link}
 				ctx, cancel := context.WithTimeout(parent, timeout)
 				deadline, _ := ctx.Deadline()
 				for i := range attempts {
@@ -222,6 +244,7 @@ func (b *checkBatch) execute(parent context.Context, timeout time.Duration, conc
 dispatch:
 	for i := range results {
 		if retry != 0 && (results[i].passed || retry != -1 && results[i].id != retry) {
+			results[i].observed = false
 			notify(&results[i])
 			continue
 		}
@@ -238,7 +261,33 @@ dispatch:
 		return nil, parent.Err()
 	}
 
+	b.historyWarning = ""
+	if o.HistoryDays > 0 && len(results) > 0 {
+		if err := b.recordHistory(parent); err != nil {
+			if parent.Err() != nil {
+				return nil, parent.Err()
+			}
+			b.historyWarning = "History unavailable. Using current check results only."
+			fmt.Fprintln(os.Stderr, b.historyWarning)
+		}
+	}
 	sort.SliceStable(results, func(i, j int) bool {
+		if o.Smart {
+			a, b := results[i], results[j]
+			if a.passed != b.passed {
+				return a.passed
+			}
+			if a.history != nil && b.history != nil {
+				if a.history.Pinned != b.history.Pinned {
+					return a.history.Pinned
+				}
+				if a.history.Score != b.history.Score {
+					return a.history.Score > b.history.Score
+				}
+			} else if a.history != b.history {
+				return a.history != nil
+			}
+		}
 		if results[i].successes != results[j].successes {
 			return results[i].successes > results[j].successes
 		}
@@ -255,7 +304,11 @@ dispatch:
 		} else {
 			passed++
 			fmt.Fprintln(&output, r.link)
-			fmt.Fprintf(os.Stderr, "Rank %d: %s (%d/%d passed, %d%%)\n", passed, r.elapsed.Round(time.Microsecond), r.successes, attempts, percent(r.successes, attempts))
+			if o.Smart && r.history != nil {
+				fmt.Fprintf(os.Stderr, "Rank %d: %s (score %d/100, %d checks, pinned %t)\n", passed, r.elapsed.Round(time.Microsecond), r.history.Score, r.history.Checks, r.history.Pinned)
+			} else {
+				fmt.Fprintf(os.Stderr, "Rank %d: %s (%d/%d passed, %d%%)\n", passed, r.elapsed.Round(time.Microsecond), r.successes, attempts, percent(r.successes, attempts))
+			}
 		}
 	}
 	fmt.Fprintf(os.Stderr, "%d passed, %d failed, %d unsupported.\n", passed, len(results)-passed, unsupported)

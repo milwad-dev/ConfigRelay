@@ -21,7 +21,7 @@
             stroke-linejoin="round"
           /></svg
         >ConfigRelay<span class="local">Local session</span
-        ><button id="updates">Updates</button><button id="help">Import guide</button>
+        ><button id="openHistory">History</button><button id="updates">Updates</button><button id="help">Import guide</button>
       </nav>
     </header>
     <main>
@@ -80,8 +80,18 @@
                 >Rank by<select id="ranking">
                   <option value="speed">Latency</option>
                   <option value="reliable">Reliability</option>
+                  <option value="smart">Smart</option>
                 </select></label
               >
+              <label>Keep history<select id="historyDays">
+                <option value="0">Off</option>
+                <option value="7">7 days</option>
+                <option value="30" selected>30 days</option>
+                <option value="90">90 days</option>
+                <option value="365">365 days</option>
+              </select></label>
+              <label>Network profile<input id="network" maxlength="64" placeholder="Default" autocomplete="off" /></label>
+              <p class="historyHint">Name your network to separate results. History saves server addresses and check statistics on this device.</p>
               <label
                 >Parallel checks<input
                   id="workers"
@@ -264,6 +274,28 @@
           ><button class="primary" id="commitSource">Add source</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="historyDialog" aria-labelledby="historyTitle">
+      <div class="line"><h2 id="historyTitle">Check history</h2><button id="closeHistory">Close</button></div>
+      <p id="historyProfile"></p>
+      <div class="historyTools">
+        <input id="historySearch" type="search" placeholder="Find server or link ID" aria-label="Search history" />
+        <select id="historyFilter" aria-label="Filter history">
+          <option value="">All servers</option>
+          <option value="Favorite">Favorites</option>
+          <option value="Pinned">Pinned</option>
+        </select>
+        <button id="reloadHistory">Refresh</button>
+      </div>
+      <p id="historyStatus" role="status"></p>
+      <div id="historyList"></div>
+      <button id="moreHistory" hidden>Show more</button>
+      <p class="historyHint">The chart shows up to 24 checks, oldest first. Taller bars mean higher latency. Red marks failed checks. Pins move passing links to the top of the next Smart check.</p>
+      <button id="clearHistory" class="link">Clear this network’s history</button>
+      <div id="confirmHistory" hidden>
+        <p>Delete all checks, favorites and pins for this network?</p>
+        <div class="actions"><button id="keepHistory">Cancel</button><button id="deleteHistory">Delete history</button></div>
+      </div>
     </dialog>
     <dialog id="updateDialog">
       <h2>Software updates</h2>

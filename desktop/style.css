@@ -492,3 +492,64 @@ li {
 #sources .Fresh, #serviceHealth .Fresh { color: #067567; }
 #sources .Failed, #serviceHealth .Failed { color: #993c40; }
 #sources .Partial, #serviceHealth .Partial, #sources .Cached, #serviceHealth .Cached { color: #905009; }
+#network {
+  width: 52%;
+}
+.historyHint, #historyDialog p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 8px;
+}
+#historyDialog {
+  width: min(680px, 95%);
+  max-height: 92vh;
+}
+.historyTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  gap: 8px;
+}
+#historyDialog button {
+  margin-top: 0;
+}
+#historySearch {
+  flex: 1;
+  min-width: 130px;
+}
+#historyList {
+  max-height: 47vh;
+  overflow: auto;
+  margin: 12px 0;
+}
+#historyList article {
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+#historyList b, #historyDialog [aria-pressed="true"] {
+  color: var(--green);
+  white-space: nowrap;
+}
+#historyDialog [aria-pressed="true"] {
+  background: #e6f6f1;
+}
+#historyList canvas {
+  width: min(240px, 100%);
+  margin-right: auto;
+}
+#historyDialog #clearHistory, #deleteHistory {
+  color: #993c40;
+  margin-top: 12px;
+}
+.historyScore {
+  padding: 3px 0;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  nav { flex-wrap: wrap; height: auto; gap: 6px; padding: 12px 0; }
+  nav button { font-size: 12px; }
+}

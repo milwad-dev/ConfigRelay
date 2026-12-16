@@ -67,7 +67,7 @@ func (d *desktop) selected(s selection) ([]source, error) {
 		return nil, errors.New("invalid Telegram limit or cache lifetime")
 	}
 	if !s.valid() {
-		return nil, errors.New("invalid transport, endpoint or retry count")
+		return nil, errors.New("invalid ranking, network profile, history retention, transport, endpoint or retry count")
 	}
 	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra)+len(s.Groups) > 64 {
 		return nil, errors.New("invalid check settings or too many sources")
@@ -163,6 +163,8 @@ func (d *desktop) handler() http.Handler {
 			d.settings(w, r)
 		case "POST /api/service/status", "POST /api/service/start", "POST /api/service/stop":
 			d.serviceAPI(w, r)
+		case "GET /api/history", "PATCH /api/history", "DELETE /api/history":
+			d.historyAPI(w, r)
 		case "GET /api/defaults":
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(d.defaultChannels())
@@ -267,6 +269,7 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			send(map[string]any{"error": err.Error(), "health": d.health})
 			return
 		}
+		s.historyDir = d.dir
 		b, err := s.prepare(input)
 		if err != nil {
 			send(map[string]any{"error": err.Error(), "health": d.health})
@@ -276,6 +279,7 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 	}
 	b := current.batch
 	type row struct {
+		History               *linkHistory `json:",omitempty"`
 		Host, Link, Transport string
 		MS                    int64
 		Successes             int
@@ -306,7 +310,7 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		owners := scores.record(r)
 		if r.passed {
 			delete(b.hosts, r.id)
-			rows = append(rows, row{r.proxy.Host, r.link, transportName(r.proxy), r.elapsed.Milliseconds(), r.successes, percent(r.successes, b.attempts()), owners})
+			rows = append(rows, row{r.history, r.proxy.Host, r.link, transportName(r.proxy), r.elapsed.Milliseconds(), r.successes, percent(r.successes, b.attempts()), owners})
 		} else {
 			b.hosts[r.id] = r.proxy.Host
 		}
@@ -317,7 +321,11 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		current.token = rand.Text()
 		d.last = &current
 	}
-	event := map[string]any{"rows": rows, "scores": scores.stats, "diagnostics": b.diagnostics(), "hosts": b.hosts, "batch": current.token, "reliable": b.Reliability}
+	event := map[string]any{
+		"rows": rows, "scores": scores.stats, "diagnostics": b.diagnostics(), "hosts": b.hosts,
+		"batch": current.token, "reliable": b.Reliability, "smart": b.Smart && b.historyWarning == "",
+		"historyWarning": b.historyWarning, "network": b.Network,
+	}
 	if err != nil {
 		event["error"] = err.Error()
 	}

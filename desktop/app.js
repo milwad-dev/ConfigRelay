@@ -138,6 +138,9 @@ function options() {
     Transport: $("transport").value,
     AllowPlaintext: $("plaintext").checked,
     Reliability: $("ranking").value === "reliable",
+    Smart: $("ranking").value === "smart",
+    HistoryDays: +$("historyDays").value,
+    Network: $("network").value.trim(),
     Concurrency: +$("workers").value,
   };
 }
@@ -482,12 +485,18 @@ function selectResults(name) {
     }
   }
 }
-function showResults(data, reliable) {
+const historyBadges = new Map();
+function badgeText(h) {
+  return (h.Pinned ? "Pinned · " : "") + (h.Favorite ? "★ " : "") +
+    h.Score + "/100 · " + h.Checks + (h.Checks === 1 ? " check" : " checks");
+}
+function showResults(data, reliable, smart, network) {
+  historyBadges.clear();
   rows = data;
   $("waiting").hidden = true;
   $("table").hidden = false;
   $("previous").textContent =
-    (reliable ? "Success rate, then mean latency" : "Fastest first") +
+    (smart ? "Smart ranking · pinned first" : reliable ? "Success rate, then mean latency" : "Fastest first") +
     " · " +
     new Date().toLocaleTimeString();
   $("copy").disabled = $("save").disabled = false;
@@ -505,6 +514,15 @@ function showResults(data, reliable) {
     const origin = document.createElement("small");
     origin.textContent = r.Sources.map(i => checkedSources[i].title).join(", ");
     tr.cells[1].append(origin);
+    if (r.History) {
+      const h = r.History;
+      const details = document.createElement("button");
+      details.className = "link historyScore";
+      details.textContent = badgeText(h);
+      historyBadges.set(h.ID, {network, details});
+      details.onclick = () => openHistory(h.ID, network);
+      tr.cells[1].append(details);
+    }
     const btn = document.createElement("button");
     btn.className = "link";
     btn.textContent = "Copy";
@@ -530,10 +548,10 @@ function update(event) {
     $("failedCount").textContent = failed;
     $("unsupportedCount").textContent = event.diagnostics.filter(d => d.Status === "Unsupported").length;
     $("count").textContent = event.rows.length;
-    if (event.rows.length) showResults(event.rows, event.reliable);
+    if (event.rows.length) showResults(event.rows, event.reliable, event.smart, event.network);
     else if (rows.length) $("previous").textContent = "Previous verified links · none passed this check";
     selectResults(event.rows.length ? "Passed" : failed ? "Failed" : "Unsupported");
-    if (event.error) notice(event.error);
+    if (event.error || event.historyWarning) notice([event.error, event.historyWarning].filter(Boolean).join(" "));
     if (!total) {
       $("progress").value = 1;
       $("percent").textContent = "100%";
@@ -657,7 +675,9 @@ async function init() {
       $("strictSources").checked = !!saved.StrictSources;
       $("timeout").value = saved.Timeout;
       $("workers").value = saved.Concurrency;
-      $("ranking").value = saved.Reliability ? "reliable" : "speed";
+      $("ranking").value = saved.Smart ? "smart" : saved.Reliability ? "reliable" : "speed";
+      $("historyDays").value = saved.HistoryDays || (saved.Smart ? 30 : 0);
+      $("network").value = saved.Network || "";
       $("transport").value = saved.Transport;
       $("endpoint").value = saved.Endpoint || "";
       $("retries").value = saved.Retries || 0;
@@ -684,4 +704,114 @@ async function init() {
     notice("Session unavailable. Restart configrelay gui.");
   }
 }
+$("ranking").onchange = () => {
+  if ($("ranking").value === "smart" && !+$("historyDays").value)
+    $("historyDays").value = "30";
+};
+$("historyDays").onchange = () => {
+  if (!+$("historyDays").value && $("ranking").value === "smart") $("ranking").value = "speed";
+};
+
+let pastChecks = [], historyNetwork = "", historyLimit = 30, historyRequest = 0;
+function historyButton(h, field, label) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.setAttribute("aria-pressed", String(h[field]));
+  button.onclick = () => loadHistory("PATCH", { ID: h.ID, [field]: !h[field] });
+  return button;
+}
+function latencyChart(values) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = 78;
+  const ctx = canvas.getContext("2d");
+  const max = Math.max(1, ...values);
+  const samples = [...values].reverse();
+  canvas.setAttribute("role", "img");
+  canvas.title = samples.map(ms => ms < 0 ? "Failed" : ms + " ms").join(" · ");
+  canvas.setAttribute("aria-label", canvas.title);
+  samples.forEach((value, i) => {
+    const height = value < 0 ? 9 : Math.max(4, value / max * 74);
+    ctx.fillStyle = value < 0 ? "#ba4848" : "#128578";
+    ctx.fillRect(i * 20, canvas.height - height, 15, height);
+  });
+  return canvas;
+}
+function renderHistory() {
+  const term = $("historySearch").value.trim().toLowerCase();
+  const field = $("historyFilter").value;
+  const matches = pastChecks.filter(h => (!field || h[field]) &&
+    (h.Host.toLowerCase().includes(term) || h.ID.includes(term)));
+  $("historyStatus").textContent = matches.length ? matches.length + (matches.length === 1 ? " matching link" : " matching links") :
+    pastChecks.length ? "No matching links." : "No recorded checks for this network.";
+  $("moreHistory").hidden = matches.length <= historyLimit;
+  $("clearHistory").disabled = !pastChecks.length;
+  $("historyList").replaceChildren();
+  const rate = value => value < 0 ? "—" : value + "%";
+  for (const h of matches.slice(0, historyLimit)) {
+    const card = document.createElement("article");
+    const title = document.createElement("strong");
+    title.textContent = h.Host + " · " + h.Transport.toUpperCase() + " · " + h.ID.slice(0, 8);
+    const score = document.createElement("b");
+    score.textContent = h.Score + "/100";
+    const line = document.createElement("div");
+    line.className = "line";
+    line.append(title, score);
+    const stats = document.createElement("p");
+    stats.textContent = "24h " + rate(h.Day) + " · 7d " + rate(h.Week) + " · " +
+      h.Passed + "/" + h.Checks + " passed · Streak " + h.Streak;
+    const latest = document.createElement("p");
+    latest.textContent = "Latest " + (h.Recent[0] < 0 ? "failed" : h.Recent[0] + " ms") +
+      " · Average " + (h.Passed ? h.MeanMS + " ms" : "—") +
+      " · Last success " + (h.LastSuccess ? new Date(h.LastSuccess).toLocaleString() : "never");
+    const controls = document.createElement("div");
+    controls.className = "historyTools";
+    controls.append(latencyChart(h.Recent), historyButton(h, "Favorite", h.Favorite ? "★ Favorite" : "☆ Favorite"),
+      historyButton(h, "Pinned", h.Pinned ? "Unpin" : "Pin"));
+    card.append(line, stats, latest, controls);
+    $("historyList").append(card);
+  }
+}
+async function loadHistory(method = "GET", data) {
+  const request = ++historyRequest;
+  $("historyStatus").textContent = "Loading history…";
+  $("confirmHistory").hidden = true;
+  try {
+    const items = await api("history?network=" + encodeURIComponent(historyNetwork), method, data);
+    if (request !== historyRequest) return;
+    pastChecks = items;
+    const updated = new Map(items.map(h => [h.ID, h]));
+    for (const [id, badge] of historyBadges) {
+      if ((badge.network?.toLowerCase() || "default") !== (historyNetwork.toLowerCase() || "default")) continue;
+      const h = updated.get(id);
+      badge.details.hidden = !h;
+      if (h) badge.details.textContent = badgeText(h);
+    }
+    renderHistory();
+  } catch (err) {
+    if (request === historyRequest) $("historyStatus").textContent = err.message;
+  }
+}
+function openHistory(id = "", network = $("network").value.trim()) {
+  historyNetwork = network;
+  $("historyProfile").textContent = "Network profile · " + (historyNetwork || "Default");
+  $("historySearch").value = id;
+  $("historyFilter").value = "";
+  historyLimit = 30;
+  pastChecks = [];
+  $("historyList").replaceChildren();
+  $("clearHistory").disabled = true;
+  $("moreHistory").hidden = true;
+  $("historyDialog").showModal();
+  loadHistory();
+}
+$("openHistory").onclick = () => openHistory();
+$("closeHistory").onclick = () => $("historyDialog").close();
+$("reloadHistory").onclick = () => loadHistory();
+$("historyFilter").onchange = $("historySearch").oninput = () => { historyLimit = 30; renderHistory(); };
+$("moreHistory").onclick = () => { historyLimit += 30; renderHistory(); };
+$("clearHistory").onclick = () => { $("confirmHistory").hidden = false; };
+$("keepHistory").onclick = () => { $("confirmHistory").hidden = true; };
+$("deleteHistory").onclick = () => loadHistory("DELETE");
+
 init();

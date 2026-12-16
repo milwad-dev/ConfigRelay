@@ -97,6 +97,7 @@ func TestDiagnosticReportSeparateFile(t *testing.T) {
 
 func TestDesktopRetrySnapshot(t *testing.T) {
 	d := fixtureDesktop()
+	d.dir = t.TempDir()
 	calls := map[string]int{}
 	d.verify = func(_ context.Context, u *url.URL) error {
 		calls[u.Port()]++
@@ -108,8 +109,11 @@ func TestDesktopRetrySnapshot(t *testing.T) {
 	type response struct {
 		Batch, Error string
 		Diagnostics  []diagnostic
-		Rows         []struct{ Link string }
-		Scores       []sourceStat
+		Rows         []struct {
+			Link    string
+			History *linkHistory
+		}
+		Scores []sourceStat
 	}
 	run := func(s selection) response {
 		t.Helper()
@@ -129,7 +133,7 @@ func TestDesktopRetrySnapshot(t *testing.T) {
 		}
 		return last
 	}
-	first := run(selection{Groups: []string{sampleLink + "\n" + fixturePrefix + "example.org:8443?security=tls\n" + fixturePrefix + "example.org:8888?type=unknown"}, Timeout: 1, Concurrency: 1})
+	first := run(selection{checkOptions: checkOptions{HistoryDays: 7}, Groups: []string{sampleLink + "\n" + fixturePrefix + "example.org:8443?security=tls\n" + fixturePrefix + "example.org:8888?type=unknown"}, Timeout: 1, Concurrency: 1})
 	if first.Batch == "" || len(first.Diagnostics) != 3 || len(first.Rows) != 0 || first.Diagnostics[2].Status != "Unsupported" {
 		t.Fatal("expected failures and unsupported diagnostics")
 	}
@@ -141,6 +145,11 @@ func TestDesktopRetrySnapshot(t *testing.T) {
 		t.Fatal("accepted stale batch or passed ID")
 	}
 	final := run(selection{Batch: second.Batch, Retry: -1})
+	for _, row := range final.Rows {
+		if row.History == nil || row.History.Checks != 2 || row.History.Passed != 1 {
+			t.Fatal("retry double-counted unchanged results")
+		}
+	}
 	if len(final.Rows) != 2 || final.Scores[0].Score != 100 || final.Batch != "" || calls["443"] != 2 || calls["8443"] != 2 || len(calls) != 2 {
 		t.Fatal("retry all lost previous results or repeated a check")
 	}

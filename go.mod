@@ -5,6 +5,7 @@ go 1.26.2
 require (
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
+	github.com/ncruces/go-sqlite3 v0.30.5
 	github.com/xtls/xray-core v1.260327.1-0.20260907223816-eef6e63bc16d
 	golang.org/x/net v0.60.0
 	golang.org/x/sys v0.48.0
@@ -20,9 +21,11 @@ require (
 	github.com/klauspost/compress v1.17.4 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/miekg/dns v1.1.73 // indirect
+	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/refraction-networking/utls v1.8.3-0.20260301010127-aa6edf4b11af // indirect
+	github.com/tetratelabs/wazero v1.11.0 // indirect
 	github.com/xtls/reality v0.0.0-20260322125925-9234c772ba8f // indirect
 	go4.org/netipx v0.0.0-20231129151722-fdeea329fbba // indirect
 	golang.org/x/crypto v0.57.0 // indirect
