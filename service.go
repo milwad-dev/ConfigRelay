@@ -24,6 +24,7 @@ import (
 const serviceHost = "127.0.0.1:17891"
 
 type serviceStatus struct {
+	Health            []sourceHealth
 	Running, Checking bool
 	Last, Next        time.Time
 	Passed            int
@@ -129,6 +130,7 @@ func (d *desktop) runService(ctx context.Context, p profile, l net.Listener) err
 		status.Store(&before)
 		n, err := d.refreshFeed(ctx, p, f)
 		after := before
+		after.Health = d.health
 		after.Checking = false
 		after.Next = time.Now().Add(delay)
 		after.Failed = err != nil
@@ -171,7 +173,7 @@ func contactService(dir, action string) (serviceStatus, error) {
 		return status, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&status) != nil || !status.Running {
+	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&status) != nil || !status.Running {
 		return serviceStatus{}, errors.New("invalid service response")
 	}
 	return status, nil
@@ -266,6 +268,9 @@ func service(args []string, probe httpsProbe, transport http.RoundTripper) error
 		return nil
 	}
 	fmt.Fprintf(os.Stderr, "Service running. Checking: %t. Last refresh failed: %t. Verified links: %d.\n", status.Checking, status.Failed, status.Passed)
+	for i, h := range status.Health {
+		fmt.Fprintln(os.Stderr, h.summary(i))
+	}
 	if !status.Next.IsZero() {
 		fmt.Fprintln(os.Stderr, "Next refresh", status.Next.Format(time.RFC3339))
 	}

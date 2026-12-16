@@ -11,6 +11,7 @@ import (
 )
 
 type savedSource struct {
+	Minutes  int    `json:"minutes,omitempty"`
 	Name     string `json:"name,omitempty"`
 	Title    string `json:"title"`
 	Address  string `json:"address,omitempty"`
@@ -19,6 +20,7 @@ type savedSource struct {
 }
 
 type profile struct {
+	collectionOptions
 	checkOptions
 	Timeout, Concurrency, Minutes int
 	Auto                          bool
@@ -37,11 +39,14 @@ func profileDir() (string, error) {
 }
 
 func (p profile) selection() selection {
-	s := selection{checkOptions: p.checkOptions, Timeout: p.Timeout, Concurrency: p.Concurrency}
+	s := selection{collectionOptions: p.collectionOptions, checkOptions: p.checkOptions, Timeout: p.Timeout, Concurrency: p.Concurrency}
 	var links []string
 	for _, src := range p.Sources {
 		if !src.Selected {
 			continue
+		}
+		if src.Name != "" || src.Address != "" {
+			s.Intervals = append(s.Intervals, src.Minutes)
 		}
 		switch {
 		case src.Name != "":
@@ -57,11 +62,14 @@ func (p profile) selection() selection {
 }
 
 func (p profile) validate() error {
-	if !p.valid() || p.Minutes < 1 || p.Minutes > 10080 || p.Timeout < 1 || p.Timeout > 120 || p.Concurrency < 1 || p.Concurrency > 128 || len(p.Sources) > 64 {
+	if !p.validCollection() || !p.valid() || p.Minutes < 1 || p.Minutes > 10080 || p.Timeout < 1 || p.Timeout > 120 || p.Concurrency < 1 || p.Concurrency > 128 || len(p.Sources) > 64 {
 		return errors.New("invalid settings or more than 64 sources")
 	}
 	seen := map[string]bool{}
 	for _, src := range p.Sources {
+		if src.Minutes < 0 || src.Minutes > 10080 {
+			return errors.New("source interval must be 0-10080 minutes")
+		}
 		address := src.Address
 		if src.Name != "" {
 			if seen[src.Name] || address != "" || src.Links != "" || p.Resolved[src.Name] == "" {
@@ -71,7 +79,7 @@ func (p profile) validate() error {
 			address = p.Resolved[src.Name]
 		}
 		if address != "" {
-			if src.Links != "" || strings.ContainsAny(address, "\r\n") {
+			if src.Links != "" || len(strings.Fields(address)) != 1 || strings.ContainsAny(address, "\r\n") {
 				return errors.New("invalid saved URL")
 			}
 			if _, err := parseSources(strings.NewReader("saved " + address)); err != nil {
@@ -126,6 +134,9 @@ func (d *desktop) settings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == "DELETE" {
+			d.cache = nil
+			d.health = nil
+			d.last = nil
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				http.Error(w, "Could not clear settings.", 500)
 				return
@@ -138,9 +149,12 @@ func (d *desktop) settings(w http.ResponseWriter, r *http.Request) {
 			}
 			p.Resolved = map[string]string{}
 			for _, src := range d.sources {
-				for _, item := range p.Sources {
+				for i, item := range p.Sources {
 					if item.Name == src.name {
 						p.Resolved[src.name] = src.address
+						if item.Minutes == 0 {
+							p.Sources[i].Minutes = src.minutes
+						}
 					}
 				}
 			}

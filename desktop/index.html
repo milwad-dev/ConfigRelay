@@ -41,6 +41,15 @@
                 <button class="link" id="all" hidden>Select all</button>
               </div>
               <div id="sources"></div>
+              <details id="collection">
+                <summary>Collection settings</summary>
+                <label>Telegram messages<select id="telegramLimit">
+                  <option>10</option><option>25</option><option>50</option><option>100</option>
+                </select></label>
+                <label>Cache lifetime (min)<input id="cacheMinutes" type="number" min="0" max="10080" required value="180" /></label>
+                <label>Require all sources<input id="strictSources" type="checkbox" /></label>
+                <p class="hint">Intervals are minimum minutes between fetches. Zero uses the source file setting or every cycle. Check only forces a fetch. Set cache lifetime to 0 to disable fallback during outages.</p>
+              </details>
               <p id="scoreHelp" hidden>Source scores show passing links divided by checked links. Skipped links are excluded.</p>
               <p id="empty">
                 Add a subscription or public Telegram URL, or load a file of
@@ -133,6 +142,7 @@
             </fieldset>
             <div id="background" hidden>
               <p id="serviceInfo" role="status"></p>
+              <div id="serviceHealth"></div>
               <div class="actions">
                 <button id="subscription">Copy subscription URL</button>
                 <button id="stopService">Stop service</button>
@@ -245,7 +255,7 @@
             spellcheck="false"
           ></textarea>
         </label>
-        <p>Telegram channels include the latest 10 public messages. Use a post URL for a single message.</p>
+        <p>Choose 10, 25, 50 or 100 public messages in Collection settings. A post URL reads only that message.</p>
         <p>Choose Save settings to keep added sources after closing this window.</p>
         <p id="problem" role="alert"></p>
         <div class="actions">

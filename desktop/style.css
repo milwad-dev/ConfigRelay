@@ -464,3 +464,31 @@ li {
 #endpoint {
   max-width: 56%;
 }
+
+#collection {
+  margin-top: 16px;
+  font-size: 13px;
+}
+#collection summary {
+  color: var(--green);
+  cursor: pointer;
+  font-weight: 600;
+}
+#sources .sourceInterval {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: auto;
+  justify-content: space-between;
+}
+.sourceInterval input {
+  padding: 5px 8px;
+}
+#serviceHealth small {
+  display: block;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+#sources .Fresh, #serviceHealth .Fresh { color: #067567; }
+#sources .Failed, #serviceHealth .Failed { color: #993c40; }
+#sources .Partial, #serviceHealth .Partial, #sources .Cached, #serviceHealth .Cached { color: #905009; }

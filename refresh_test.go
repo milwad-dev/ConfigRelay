@@ -88,7 +88,7 @@ func TestRefresh(t *testing.T) {
 	}
 }
 
-func TestRefreshPreservesSnapshot(t *testing.T) {
+func TestStrictRefreshPreservesSnapshot(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok":
@@ -117,7 +117,7 @@ func TestRefreshPreservesSnapshot(t *testing.T) {
 		if err := os.WriteFile(input, []byte(name+" "+server.URL+"/ok\n"+extra), 0600); err != nil {
 			t.Fatal(err)
 		}
-		return executeWithTransport([]string{"refresh", "-input", input, "-output", output, "-timeout", "500ms"}, defaultProbe, server.Client().Transport)
+		return executeWithTransport([]string{"refresh", "-strict-sources", "-input", input, "-output", output, "-timeout", "500ms"}, defaultProbe, server.Client().Transport)
 	}
 	if err := runRefresh(""); err != nil {
 		t.Fatal(err)

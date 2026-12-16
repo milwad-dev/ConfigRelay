@@ -197,11 +197,11 @@ XHTTP, WebSocket, HTTPUpgrade, gRPC, REALITY, Vision and custom TLS fingerprint 
 
 ### Collect from subscriptions and Telegram
 
-Create a private `sources.txt` with one unique name and HTTPS URL per line. Replace these examples with your own trusted sources.
+Create a private `sources.txt` with one unique name and HTTPS URL per line. An optional third field sets the minimum minutes between fetches in a running collector. Replace these examples with your own trusted sources.
 
 ```text
 personal https://example.org/subscription
-channel https://t.me/example_channel
+channel https://t.me/example_channel 120
 single-post https://t.me/another_channel/123
 ```
 
@@ -214,10 +214,38 @@ Names can contain letters, digits, and internal hyphens. Blank lines and lines s
 The second command runs only if collection succeeds. In `collected.txt`, each link has `# source` comments listing its origins. Both `run` and `check` ignore these comments. Use `./configrelay refresh -output -` for links alone.
 
 - **Subscriptions** can be plain text with one URI per line or a standard or URL-safe Base64 encoding of that list.
-- **Telegram** collection reads the 10 newest messages available on each public channel preview. Messages without links count toward the limit. A single message can supply multiple links. A specific post URL reads only that post. Private channels and history pagination are unsupported.
+- **Telegram** uses the latest 10 public messages by default. Choose 10, 25, 50 or 100 under **Sources → Collection settings** or pass `-telegram-limit` to `refresh` or `serve`. The collector follows older public preview pages on the same channel, up to 10 pages within the source budget. Telegram may expose fewer messages. Overlapping messages count once, including posts without links. A post URL reads only that post. Private channels are unsupported.
 - The source URL is visible while you type. The source list shows Telegram channel paths and hides private subscription paths. Progress counts unique links found, then tracks checks separately from unsupported and filtered links.
 - If Telegram times out, check that you can open `https://t.me/s/CHANNEL` in a browser. On macOS, ConfigRelay automatically uses an enabled loopback Secure Web Proxy or SOCKS proxy for Telegram previews. `HTTPS_PROXY` takes precedence and `NO_PROXY` exclusions apply. Other subscriptions and VLESS checks keep their existing network settings.
-- **Refresh limits** are 64 sources, 4 MiB per response, and 32 MiB total. The default timeout is 15 seconds per source. Every source must return HTTP 200 and at least one structurally valid VLESS link. Redirects are skipped and cause the refresh to fail.
+- **Refresh limits** are 64 sources, four concurrent fetches, 4 MiB per source across preview pages and 32 MiB combined. The default 15-second deadline per source includes its pages and up to two retries of temporary network errors, HTTP 408, 429 and 5xx responses. Retry delays are 200 ms and 400 ms. Redirects are rejected.
+
+#### Partial refreshes and source health
+
+By default, ConfigRelay continues with usable sources and pasted lists when another source fails. The order of configured sources determines the first label kept for a duplicate link, even when downloads finish out of order. All contributing origins receive credit. If nothing qualifies, the previous export or verified subscription remains available. Invalid source files and aggregate size violations still stop the entire refresh.
+
+Select **Require all sources** or pass `-strict-sources` to stop a refresh when any due source fails. For example, to collect up to 50 messages per channel with strict source checks, run
+
+```sh
+./configrelay refresh -telegram-limit 50 -strict-sources
+```
+
+The desktop source list, background status and CLI diagnostics show the last successful fetch time, duplicate count, retries and any collection error. These describe collection separately from the proxy pass rate.
+
+| Source state | Meaning |
+| --- | --- |
+| Fresh | The source supplied at least one valid link this cycle. |
+| Scheduled | The previous result is still within its fetch interval. |
+| Partial | An older Telegram page failed. Newer messages were usable. |
+| Cached | A temporary failure occurred and the app reused an unexpired result. |
+| Failed | No usable result was available or strict mode prevented fallback. |
+
+**Fetch interval (min)** is a minimum between successful fetches, evaluated on each refresh cycle. Set the global schedule to the shortest interval you need. A value of 0 uses the file setting or fetches every cycle. **Check only** bypasses the interval. For example, the channel above is fetched every two hours when running the following hourly schedule.
+
+```sh
+./configrelay serve -interval 1h -telegram-limit 25 -cache-minutes 180
+```
+
+The desktop app, background service and `serve` each keep a separate in-memory cache. New desktop setups and `serve` default to 180 minutes. Existing profiles without a cache setting start with fallback disabled. Set **Cache lifetime (min)** or `-cache-minutes` to 0 to disable outage fallback. A positive lifetime also caps scheduled reuse. A failed fetch never extends the lifetime. Empty responses, invalid links and permanent errors such as HTTP 401 invalidate the previous source result. Cached links must still pass connectivity checks before publication. Restarting clears the source cache. One-shot `refresh` always downloads from scratch.
 
 ### Connect a desktop client
 

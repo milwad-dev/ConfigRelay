@@ -35,6 +35,8 @@ type desktop struct {
 	verify      func(context.Context, *url.URL) error
 	busy        atomic.Bool
 	last        *desktopBatch
+	cache       sourceCache
+	health      []sourceHealth
 }
 
 // Access is serialized by desktop.busy. Never send failed credentials to the UI.
@@ -47,8 +49,11 @@ type desktopBatch struct {
 }
 
 type selection struct {
-	Retry int
-	Batch string
+	collectionOptions
+	Intervals  []int
+	ForceFetch bool
+	Retry      int
+	Batch      string
 	checkOptions
 	Names                []string
 	Extra                []string
@@ -58,6 +63,9 @@ type selection struct {
 }
 
 func (d *desktop) selected(s selection) ([]source, error) {
+	if !s.validCollection() {
+		return nil, errors.New("invalid Telegram limit or cache lifetime")
+	}
 	if !s.valid() {
 		return nil, errors.New("invalid transport, endpoint or retry count")
 	}
@@ -92,6 +100,22 @@ func (d *desktop) selected(s selection) ([]source, error) {
 		return nil, errors.New("select a source or add VLESS links")
 	}
 
+	if len(s.Intervals) > 0 && len(s.Intervals) != len(sources) {
+		return nil, errors.New("incorrect number of source intervals")
+	}
+	for i, n := range s.Intervals {
+		if n < 0 || n > 10080 {
+			return nil, errors.New("source interval must be 0-10080 minutes")
+		}
+		if n != 0 {
+			sources[i].minutes = n
+		}
+	}
+	if s.ForceFetch {
+		for i := range sources {
+			sources[i].minutes = 0
+		}
+	}
 	return sources, nil
 }
 
@@ -139,9 +163,12 @@ func (d *desktop) handler() http.Handler {
 
 func (d *desktop) input(ctx context.Context, s selection, sources []source, progress func(int), scores *sourceScores) (io.Reader, error) {
 	var input bytes.Buffer
+	d.health = nil
 	if len(sources) > 0 {
-		data, err := collectSources(ctx, sources, d.transport, 15*time.Second, false, progress, scores)
-		if err != nil {
+		data, health, err := s.collect(ctx, sources, d.transport, 15*time.Second, false, progress, scores, &d.cache)
+		d.health = health
+		// Local groups can still supply usable links during a complete network outage.
+		if err != nil && (s.StrictSources || health == nil || ctx.Err() != nil || (s.Links == "" && len(s.Groups) == 0)) {
 			return nil, err
 		}
 		input.Write(data)
@@ -217,12 +244,12 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			send(map[string]int{"source": i + 1, "count": len(sources)})
 		}, scores)
 		if err != nil {
-			send(map[string]string{"error": err.Error()})
+			send(map[string]any{"error": err.Error(), "health": d.health})
 			return
 		}
 		b, err := s.prepare(input)
 		if err != nil {
-			send(map[string]string{"error": err.Error()})
+			send(map[string]any{"error": err.Error(), "health": d.health})
 			return
 		}
 		current = desktopBatch{batch: b, scores: scores, timeout: time.Duration(s.Timeout) * time.Second, concurrency: s.Concurrency}
@@ -237,7 +264,11 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := b.execute(ctx, current.timeout, current.concurrency, d.verify, func(p checkProgress) {
 		if p.Result == nil {
-			send(map[string]any{"total": p.Total, "unsupported": p.Unsupported, "reasons": p.Reasons, "filtered": p.Filtered})
+			event := map[string]any{"total": p.Total, "unsupported": p.Unsupported, "reasons": p.Reasons, "filtered": p.Filtered}
+			if s.Retry == 0 {
+				event["health"] = d.health
+			}
+			send(event)
 		} else {
 			send(map[string]bool{"passed": p.Result.passed})
 		}

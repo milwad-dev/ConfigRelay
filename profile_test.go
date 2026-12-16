@@ -34,6 +34,8 @@ func TestProfileAPI(t *testing.T) {
 	}
 	p := sampleProfile()
 	p.Auto = true
+	p.collectionOptions = collectionOptions{TelegramLimit: 50, CacheMinutes: 120, StrictSources: true}
+	p.Sources[0].Minutes = 45
 	p.Resolved = map[string]string{"primary": "https://untrusted.example"}
 	data, _ := json.Marshal(p)
 	if request("PUT", "wrong", string(data)).Code != 403 || request("PUT", d.token, string(data)).Code != 204 {
@@ -48,7 +50,7 @@ func TestProfileAPI(t *testing.T) {
 		t.Fatal("settings round trip failed")
 	}
 	s := restored.selection()
-	if len(s.Extra) != 1 || s.Extra[0] != d.sources[0].address || s.Links != sampleLink+"#pasted" {
+	if s.collectionOptions != p.collectionOptions || len(s.Intervals) != 1 || s.Intervals[0] != 45 || len(s.Extra) != 1 || s.Extra[0] != d.sources[0].address || s.Links != sampleLink+"#pasted" {
 		t.Fatal("incorrect saved selection")
 	}
 	if _, err := serviceProfile(d.dir); err == nil {
@@ -83,13 +85,17 @@ func TestScheduledRefresh(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatal("initial refresh failed")
 	}
-	prior := f.payload.Load()
 	d.transport = fixtureTransport(func(*http.Request) (*http.Response, error) { return nil, io.EOF })
+	if n, err = d.refreshFeed(t.Context(), p, f); err != nil || n != 1 || len(d.health) != 1 || d.health[0].State != "Failed" {
+		t.Fatal("failed remote prevented local verification")
+	}
+	prior := f.payload.Load()
+	p.StrictSources = true
 	if _, err = d.refreshFeed(t.Context(), p, f); err == nil || f.payload.Load() != prior {
 		t.Fatal("failed collection changed feed")
 	}
 	cached, err := os.ReadFile(f.cache)
-	if err != nil || string(cached) != sampleLink+"#first\n" {
+	if err != nil || string(cached) != sampleLink+"#pasted\n" {
 		t.Fatal("incorrect verified cache")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -153,6 +159,9 @@ func TestBackgroundControl(t *testing.T) {
 			t.Fatal("unexpected status")
 		}
 		if state.Passed == 1 && !state.Next.IsZero() {
+			if len(state.Health) != 1 || state.Health[0].State != "Fresh" || state.Health[0].Last.IsZero() {
+				t.Fatal("missing background source health")
+			}
 			break
 		}
 		time.Sleep(time.Millisecond)

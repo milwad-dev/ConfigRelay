@@ -29,14 +29,20 @@ func attribute(n *html.Node, key string) string {
 // Restrict extraction to message bodies attributed to the requested channel.
 // A single-post preview can also contain earlier and later messages.
 func telegramLinks(body []byte, s source, add func(string, string)) {
+	posts := telegramPosts{}
+	posts.read(body, s)
+	posts.links(s, telegramMessageLimit, add)
+}
+
+type telegramPosts map[uint64]*html.Node
+
+// Ignore duplicate and pinned messages when following older preview pages.
+func (posts telegramPosts) read(body []byte, s source) uint64 {
 	doc, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
-		return
+		return 0
 	}
-	// Select messages before extraction. A photo or a post without links
-	// still counts, and a single message can contain many configurations.
-	posts := make(map[uint64]*html.Node)
-	var ids []uint64
+	var oldest uint64
 	for node := range doc.Descendants() {
 		channel, id, ok := strings.Cut(attribute(node, "data-post"), "/")
 		if !ok || !strings.EqualFold(channel, s.channel) || !postID.MatchString(id) || (s.post != "" && s.post != id) {
@@ -45,8 +51,18 @@ func telegramLinks(body []byte, s source, add func(string, string)) {
 		number, _ := strconv.ParseUint(id, 10, 64)
 		if posts[number] == nil {
 			posts[number] = node
-			ids = append(ids, number)
+			if oldest == 0 || number < oldest {
+				oldest = number
+			}
 		}
+	}
+	return oldest
+}
+
+func (posts telegramPosts) links(s source, limit int, add func(string, string)) {
+	ids := make([]uint64, 0, len(posts))
+	for id := range posts {
+		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	var walk func(*html.Node, string)
@@ -84,7 +100,7 @@ func telegramLinks(body []byte, s source, add func(string, string)) {
 		}
 	}
 
-	for _, id := range ids[max(0, len(ids)-telegramMessageLimit):] {
+	for _, id := range ids[max(0, len(ids)-limit):] {
 		post := posts[id]
 		origin := s.name + " https://t.me/" + attribute(post, "data-post")
 		for child := range post.ChildNodes() {

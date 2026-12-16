@@ -155,9 +155,11 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	var timeout time.Duration
 	var concurrency int
 	var options checkOptions
+	var collection collectionOptions
 	var report string
 	defaultInput := "configs.txt"
 	if command == "refresh" {
+		collection.flags(flags)
 		defaultInput, output = "sources.txt", "collected.txt"
 		flags.DurationVar(&timeout, "timeout", 15*time.Second, "deadline per source")
 	}
@@ -178,6 +180,9 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	}
 	if command == "check" && (timeout <= 0 || concurrency < 1 || concurrency > 128) {
 		return errors.New("timeout must be positive and concurrency must be between 1 and 128")
+	}
+	if command == "refresh" && (!collection.validCollection() || collection.TelegramLimit == 0) {
+		return errors.New("telegram-limit must be 10, 25, 50 or 100")
 	}
 	if command == "refresh" && timeout <= 0 {
 		return errors.New("timeout must be positive")
@@ -206,7 +211,7 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	var err error
 	switch command {
 	case "refresh":
-		data, err = refresh(input, transport, timeout, *target != "-")
+		data, err = collection.refresh(input, transport, timeout, *target != "-", nil)
 	case "check":
 		if report != "" && (report == "-" || samePath(report, *source) || samePath(report, *target)) {
 			return errors.New("choose a separate report file")

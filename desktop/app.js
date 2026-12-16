@@ -32,6 +32,29 @@ async function checkUpdate(install, automatic = false) {
   }
 }
 const scores = new WeakMap();
+const health = new WeakMap();
+function sourceSummary(h) {
+  const last = h.Last && !h.Last.startsWith("0001") ? " · last success " + new Date(h.Last).toLocaleString() : "";
+  return h.State + " · " + h.Links + " links" +
+    (h.Duplicates ? " · " + h.Duplicates + " duplicates" : "") +
+    (h.Retries ? " · retries " + h.Retries : "") + last + (h.Error ? " · " + h.Error : "");
+}
+function healthLine(h, prefix = "") {
+  const line = document.createElement("small");
+  line.className = "health " + h.State;
+  line.textContent = prefix + sourceSummary(h);
+  return line;
+}
+function collectionValid() {
+  for (const field of document.querySelectorAll("#controls input[type=number]")) {
+    if (!field.checkValidity()) {
+      $("collection").open = true;
+      field.reportValidity();
+      return false;
+    }
+  }
+  return true;
+}
 // WebView2 has a single message channel. WKWebView and WebKitGTK expose
 // individual named handlers. Browser sessions keep their normal controls.
 const webview = window.chrome?.webview;
@@ -105,6 +128,9 @@ function scheduleNext(immediate = false) {
 }
 function options() {
   return {
+    TelegramLimit: +$("telegramLimit").value,
+    CacheMinutes: +$("cacheMinutes").value,
+    StrictSources: $("strictSources").checked,
     Timeout: +$("timeout").value,
     Endpoint: $("endpoint").value,
     Retries: +$("retries").value,
@@ -138,6 +164,9 @@ function backgroundStatus(status) {
     $("serviceInfo").textContent = (status.Failed ? "Refresh failed. " : "") + last +
       (status.Checking ? "" : " · Next " + new Date(status.Next).toLocaleTimeString()) +
       ". The service uses saved settings. Stop it to save changes.";
+    const remote = (saved?.Sources || []).filter(s => s.selected && (s.address || s.name));
+    $("serviceHealth").replaceChildren(...(status.Health || []).map((h, i) =>
+      healthLine(h, (remote[i]?.title || "Source " + (i + 1)) + " · ")));
     statusTimer = setTimeout(pollService, 5000);
   } else if (!auto) $("state").textContent = "Manual";
   syncTray();
@@ -154,6 +183,7 @@ async function pollService() {
 async function settingsAction(action) {
   if (controller || pending) return;
   if (action === "save") {
+    if (!collectionValid()) return;
     for (const id of ["timeout", "workers", "minutes"])
       if (!$(id).reportValidity()) return;
     if ($("mode").value !== "manual" && !sources.some(s => s.selected))
@@ -241,6 +271,17 @@ function render() {
     };
     label.append(box, s.title);
     item.append(label);
+    if (s.address || s.name) {
+      const interval = document.createElement("label");
+      interval.className = "sourceInterval";
+      const field = document.createElement("input");
+      Object.assign(field, {type:"number", min:"0", max:"10080", required:true, value:s.minutes || 0});
+      field.setAttribute("aria-label", "Minimum fetch interval in minutes for " + s.title);
+      field.oninput = () => { s.minutes = Number(field.value); };
+      interval.append("Fetch interval (min)", field);
+      item.append(interval);
+      if (health.has(s)) item.append(healthLine(health.get(s)));
+    }
     const score = scores.get(s);
     if (score) {
       const summary = document.createElement("small");
@@ -306,7 +347,7 @@ function putSource(value, original) {
   if (sources.some(s => s !== original && (value.address ? s.address === value.address : s.links === value.links)))
     throw Error("This source is already in your list.");
   changed();
-  const src = { ...value, selected: original?.selected ?? true };
+  const src = { ...value, minutes: value.address ? original?.minutes || 0 : 0, selected: original?.selected ?? true };
   if (original) sources[sources.indexOf(original)] = src;
   else sources.push(src);
   render();
@@ -456,6 +497,10 @@ function showResults(data, reliable) {
   });
 }
 function update(event) {
+  if (event.health) {
+    event.health.forEach((h, i) => health.set(checkedSources[i], h));
+    render();
+  }
   if (event.scores) {
     event.scores.forEach((score, i) => scores.set(checkedSources[i], score));
     render();
@@ -515,8 +560,7 @@ async function runCheck(only, retry = 0) {
     controller.abort();
     return;
   }
-  for (const id of ["workers", "timeout"])
-    if (!$(id).reportValidity() || !$(id).value) return;
+  if (!collectionValid()) return;
   const chosen = only ? [only] : sources.filter((s) => s.selected);
   const named = chosen.filter(s => s.name);
   const remote = chosen.filter(s => s.address);
@@ -524,6 +568,8 @@ async function runCheck(only, retry = 0) {
   checkedSources = retry ? batchSources : [...named, ...remote, ...groups];
   if (!retry) for (const s of chosen) scores.delete(s);
   const body = JSON.stringify(retry ? {Retry: retry, Batch: batch} : {
+    intervals: [...named, ...remote].map(s => s.minutes || 0),
+    forceFetch: !!only,
     names: named.map(s => s.name),
     extra: remote.map(s => s.address),
     groups: groups.map(s => s.links),
@@ -583,10 +629,14 @@ async function init() {
     sources = names.map((name) => ({
       title: name,
       name,
+      minutes: items.find(s => s.name === name)?.minutes || 0,
       selected: items.find(s => s.name === name)?.selected ?? !saved,
     }));
     sources.push(...items.filter(s => !s.name));
     if (saved) {
+      $("telegramLimit").value = saved.TelegramLimit || 10;
+      $("cacheMinutes").value = saved.CacheMinutes ?? 180;
+      $("strictSources").checked = !!saved.StrictSources;
       $("timeout").value = saved.Timeout;
       $("workers").value = saved.Concurrency;
       $("ranking").value = saved.Reliability ? "reliable" : "speed";

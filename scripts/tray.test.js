@@ -44,7 +44,7 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
       const data = {
         "/api/sources": ["feed"],
         "/api/version": { Current: "dev" },
-        "/api/settings": { Sources: [{ name: "feed", selected: true }] },
+        "/api/settings": { TelegramLimit: 50, CacheMinutes: 45, StrictSources: true, Sources: [{ name: "feed", selected: true, minutes: 25 }] },
         "/api/service/status": { Running: false },
         "/api/service/start": { Running: true, Checking: true, URL: address },
         "/api/service/stop": { Running: false },
@@ -55,6 +55,13 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   vm.runInContext(fs.readFileSync("desktop/app.js", "utf8"), context);
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
+  assert.equal(vm.runInContext("options().TelegramLimit", context), 50);
+  assert.equal(vm.runInContext("options().CacheMinutes", context), 45);
+  assert.equal(vm.runInContext("options().StrictSources", context), true);
+  assert.equal(vm.runInContext("sources[0].minutes", context), 25);
+  vm.runInContext(`checkedSources = sources;
+    update({health:[{State:"Cached", Links:2, Duplicates:1, Retries:2, Error:"HTTP 503"}]})`, context);
+  assert.match(vm.runInContext("sourceSummary(health.get(sources[0]))", context), /Cached.*HTTP 503/);
   assert.equal(states.at(-1).canToggle, true);
   assert.equal(states.at(-1).canRun, true);
   window.relayTray("subscription");
