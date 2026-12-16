@@ -1,0 +1,48 @@
+---
+const curves = Array.from({ length: 34 }, (_, i) => {
+  const d = i * 7;
+  return `M-40 ${68 + d} C185 ${65 + d * 1.35} 162 ${386 - d * 0.14} 390 ${366 + d * 0.45} S820 430 1050 ${344 + d * 0.39} C1270 ${295 + d * 0.26} 1215 ${125 + d * 1.35} 1480 ${95 + d * 0.76}`;
+});
+---
+
+<svg
+  class="waves"
+  viewBox="0 0 1440 620"
+  preserveAspectRatio="none"
+  fill="none"
+  aria-hidden="true"
+>
+  <defs>
+    <linearGradient id="tide">
+      <stop stop-color="#02a886" />
+      <stop offset=".5" stop-color="#66dabc" />
+      <stop offset="1" stop-color="#029f9e" />
+    </linearGradient>
+  </defs>
+  {curves.map((d, i) => (
+    <path
+      d={d}
+      stroke="url(#tide)"
+      stroke-width={i % 10 === 0 ? 1.6 : 0.85}
+      opacity={i % 10 === 0 ? 0.68 : 0.38}
+    />
+  ))}
+  {[
+    [72, 163],
+    [198, 300],
+    [314, 352],
+    [1355, 167],
+    [1254, 267],
+    [1162, 346],
+  ].map(([x, y], i) => (
+    <g transform={`translate(${x} ${y})`}>
+      <circle r="11" fill="#13bfa1" opacity=".14" />
+      <circle
+        r={i % 2 ? 4 : 5}
+        fill="#08aa8e"
+        stroke="white"
+        stroke-width="1.5"
+      />
+    </g>
+  ))}
+</svg>

@@ -50,3 +50,9 @@ tmp/
 /collected.txt
 .configrelay/
 /dist/
+
+# Astro landing page
+/website/node_modules/
+/website/.astro/
+/website/dist/
+/website/test-results/

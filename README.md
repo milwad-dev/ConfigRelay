@@ -352,3 +352,7 @@ go run ./scripts/sign generate "$HOME/.configrelay-signing-seed"
 Save the printed public key as the GitHub Actions repository variable `UPDATE_PUBLIC_KEY`. Store the contents of the private seed file as the Actions secret `UPDATE_SIGNING_SEED`. Keep a secure backup and never commit the seed. Protect release tags and review workflow changes before tagging. Replacing the key requires a manual upgrade for clients trusting the old key.
 
 With the public key set, a missing or mismatched secret fails the release. The signing step publishes `SHA256SUMS.sig` alongside `SHA256SUMS`. This signature authenticates updater packages and is separate from Apple code signing and notarization.
+
+## Website
+
+See the [website guide](website/README.md) to preview the landing page, update screenshots, or configure GitHub Pages deployment.

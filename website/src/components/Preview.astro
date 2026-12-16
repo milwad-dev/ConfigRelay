@@ -1,0 +1,212 @@
+---
+import {
+  Activity,
+  Server,
+  RefreshCw,
+  CircleCheck,
+  ArrowDown,
+  SlidersHorizontal,
+  Check,
+  Layers,
+} from "@lucide/astro";
+import de from "flag-icons/flags/4x3/de.svg?url";
+import nl from "flag-icons/flags/4x3/nl.svg?url";
+import us from "flag-icons/flags/4x3/us.svg?url";
+import fr from "flag-icons/flags/4x3/fr.svg?url";
+import jp from "flag-icons/flags/4x3/jp.svg?url";
+const servers = [
+  [de, "Frankfurt", "Germany", "TCP", 32, 99],
+  [nl, "Amsterdam", "Netherlands", "XHTTP", 47, 97],
+  [fr, "Paris", "France", "WS", 61, 100],
+  [us, "New York", "United States", "gRPC", 89, 94],
+  [jp, "Tokyo", "Japan", "TCP", 128, 91],
+] as const;
+---
+
+<figure class="preview mx-auto" dir="ltr">
+  <div class="window">
+    <div class="titlebar flex items-center justify-between">
+      <div class="lights flex gap-2">
+        <i></i>
+        <i></i>
+        <i></i>
+      </div>
+      <span class="flex items-center gap-2">
+        <Layers size={16} />
+        ConfigRelay
+      </span>
+      <span class="demo">
+        <i></i> Interactive demo
+      </span>
+    </div>
+    <div class="workspace">
+      <aside>
+        <h3>
+          <Server />
+          Sources
+        </h3>
+        <div class="feeds">
+          {["FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"].map(
+            (name, i) => (
+              <label>
+                <input type="checkbox" checked value={i} />
+                <span>
+                  <Check size={12} stroke-width={3} />
+                </span>
+                {name}
+              </label>
+            ),
+          )}
+        </div>
+        <hr />
+        <h3>
+          <SlidersHorizontal />
+          Check settings
+        </h3>
+        <label class="sort">
+          Rank by
+          <select id="sort">
+            <option value="latency">Latency</option>
+            <option value="uptime">Reliability</option>
+          </select>
+        </label>
+      </aside>
+      <div class="results">
+        <div class="flex items-center justify-between gap-3">
+          <h3>
+            <Activity />
+            Connection check
+          </h3>
+          <button id="simulate">
+            <RefreshCw size={15} />
+            Run check
+          </button>
+        </div>
+        <div class="progressCaption flex justify-between items-center">
+          <span id="demoState" aria-live="polite">
+            <CircleCheck size={15} />
+            Check complete
+          </span>
+          <span id="demoTotal">5 of 5 checked</span>
+        </div>
+        <progress value="5" max="5" aria-label="Demo check progress"></progress>
+        <table>
+          <thead>
+            <tr>
+              <th>Server</th>
+              <th>Transport</th>
+              <th class="spark">Latency trend</th>
+              <th>Uptime</th>
+              <th>
+                Latency <ArrowDown size={12} />
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {servers.map(([flag, city, country, type, ms, uptime], idx) => (
+              <tr data-source={idx % 4} data-ms={ms} data-uptime={uptime}>
+                <td>
+                  <div class="flex gap-3 items-center">
+                    <img
+                      width="23"
+                      height="17"
+                      loading="eager"
+                      src={flag}
+                      alt={country}
+                    />
+                    {city}
+                  </div>
+                </td>
+                <td>
+                  <span class="transport">{type}</span>
+                </td>
+                <td class="spark">
+                  <svg
+                    width="102"
+                    height="26"
+                    viewBox="0 0 102 26"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <polyline
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linejoin="round"
+                      points={Array.from(
+                        { length: 35 },
+                        (_, x) =>
+                          `${x * 3},${14 + Math.sin(x * 0.71 + idx) * 2 + Math.sin(x * 3.4 + idx) * 2.5 - (x % 11 === idx + 3 ? 8 : 0)}`,
+                      ).join(" ")}
+                    />
+                  </svg>
+                </td>
+                <td>{uptime}%</td>
+                <td class="latency">{ms} ms</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Interactive preview with sample data. Run the app to test your own network.
+  </figcaption>
+</figure>
+<script>
+  const inputs = [
+    ...document.querySelectorAll<HTMLInputElement>(".feeds input"),
+  ];
+  const sort = document.querySelector<HTMLSelectElement>("#sort")!;
+  const run = document.querySelector<HTMLButtonElement>("#simulate")!;
+  const total = document.querySelector<HTMLElement>("#demoTotal")!;
+  const status = document.querySelector<HTMLElement>("#demoState")!;
+  const complete = status.innerHTML;
+  const progress = document.querySelector("progress")!;
+  const body = document.querySelector(".preview tbody")!;
+  const rows = [...body.querySelectorAll("tr")];
+  function rank() {
+    rows.sort((a, b) =>
+      sort.value === "latency"
+        ? Number(a.dataset.ms) - Number(b.dataset.ms)
+        : Number(b.dataset.uptime) - Number(a.dataset.uptime),
+    );
+    body.append(...rows);
+    body
+      .closest("table")!
+      .classList.toggle("byUptime", sort.value === "uptime");
+  }
+  sort.onchange = rank;
+  function select() {
+    const visible = rows.filter((row) => {
+      row.hidden = !inputs[Number(row.dataset.source)].checked;
+      return !row.hidden;
+    });
+    run.disabled = !visible.length;
+    progress.max = visible.length || 1;
+    progress.value = visible.length;
+    total.textContent = visible.length + " of " + visible.length + " checked";
+    if (visible.length) status.innerHTML = complete;
+    else status.textContent = "Select a source";
+    return visible;
+  }
+  inputs.forEach((input) => (input.onchange = select));
+  run.onclick = async () => {
+    const active = select();
+    run.disabled = sort.disabled = true;
+    inputs.forEach((input) => (input.disabled = true));
+    run.classList.add("running");
+    status.textContent = "Checking sample servers…";
+    active.forEach((row) => row.classList.add("pending"));
+    for (const [i, row] of active.entries()) {
+      progress.value = i;
+      total.textContent = i + " of " + active.length + " checked";
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      row.classList.remove("pending");
+    }
+    inputs.forEach((input) => (input.disabled = false));
+    sort.disabled = false;
+    run.classList.remove("running");
+    select();
+  };
+</script>

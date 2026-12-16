@@ -1,0 +1,29 @@
+{
+  "name": "configrelay-website",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "screenshots": "node scripts/screenshots.mjs",
+    "test:browser": "node scripts/browser.mjs",
+    "format": "prettier --plugin prettier-plugin-astro --write src scripts tests astro.config.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@lucide/astro": "^1.93.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.2",
+    "flag-icons": "^7.8.0",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3",
+    "prettier-plugin-astro": "^1.1.2"
+  }
+}

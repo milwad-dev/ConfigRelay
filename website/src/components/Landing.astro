@@ -1,0 +1,370 @@
+---
+import {
+  ArrowDownToLine,
+  ArrowUpRight,
+  ChevronRight,
+  ChevronDown,
+  Moon,
+  Sun,
+  Menu,
+  X,
+  Plus,
+  Activity,
+  Radio,
+  History,
+  ShieldCheck,
+  RefreshCw,
+  FileSearch,
+  BookOpen,
+  Monitor,
+  Laptop,
+  Terminal,
+  Star,
+  Download,
+} from "@lucide/astro";
+import Preview from "./Preview.astro";
+import Waves from "./Waves.astro";
+import Github from "./Github.astro";
+import { repo, latest, download, installers } from "../releases";
+import "../styles/global.css";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "") + "/";
+const url = (path: string) => new URL(path, Astro.site);
+const title = "ConfigRelay — Find the fastest VLESS servers for your network";
+const summary =
+  "Collect VLESS links, test real connections and rank servers by speed and reliability. Free and open source for macOS, Windows and Linux.";
+const nav = [
+  ["features", "Features"],
+  ["guide", "How it works"],
+  ["download", "Download"],
+  ["faq", "FAQ"],
+];
+const features = [
+  [
+    Radio,
+    "Collect from multiple sources",
+    "Combine subscriptions, public Telegram posts and pasted links. Shared links are checked once.",
+  ],
+  [
+    Activity,
+    "Test real connections",
+    "Send an HTTPS request through each supported proxy. See which servers work from where you are.",
+  ],
+  [
+    History,
+    "Rank by past performance",
+    "Compare latency and pass rates over time. Pin a favorite and keep separate histories for home and work.",
+  ],
+  [
+    RefreshCw,
+    "Refresh in the background",
+    "Give your client one local subscription URL. Scheduled checks update it even when the window is closed.",
+  ],
+  [
+    FileSearch,
+    "Understand failures",
+    "Inspect DNS, TLS and connection errors. Retry failed checks or save a report without server addresses or credentials.",
+  ],
+  [
+    ShieldCheck,
+    "Keep control of your data",
+    "Run checks on your device without a ConfigRelay account. Choose what to save and how long to keep history.",
+  ],
+] as const;
+const steps = [
+  [
+    "sources",
+    "Choose your sources",
+    "Add a subscription, a public Telegram channel or a list of VLESS links. Select only sources you trust.",
+  ],
+  [
+    "results",
+    "Run a connection check",
+    "Choose a ranking mode and click Run check. Compare response times, inspect failures and copy a passing link.",
+  ],
+  [
+    "schedule",
+    "Import and stay updated",
+    "Paste links into your client, or save a background schedule and import the private subscription URL once.",
+  ],
+];
+const install = [
+  "macOS 13 or later. Open the DMG and drag ConfigRelay to Applications. Works on Apple silicon and Intel.",
+  "Extract the ZIP and open ConfigRelay.exe. Install Microsoft Edge WebView2 Runtime if prompted.",
+  "Extract the ZIP and run sh install.sh from that folder. Requires Python 3, PyGObject, GTK 3 and WebKitGTK 4.1.",
+];
+const faqs = [
+  [
+    "Do I need a separate V2Ray client?",
+    "ConfigRelay includes Xray-core for testing. To route your traffic, import the verified links into v2rayN or another compatible client.",
+  ],
+  [
+    "Which links can I check?",
+    "ConfigRelay checks VLESS over supported TCP, XHTTP, WebSocket, HTTPUpgrade and gRPC configurations, including compatible REALITY and Vision settings. It skips other protocols.",
+  ],
+  [
+    "What does a passing check mean?",
+    "The proxy returned the expected HTTPS response at check time. That does not establish trust in its operator. The proxy sees your IP and test destination. Disable Allow unencrypted VLESS to exclude links that expose credentials to network observers.",
+  ],
+  [
+    "Where are my links stored?",
+    "The landing page uses sample data. The app contacts your selected sources and proxies directly. Saved settings and exported links can contain plaintext credentials. Keep them and your local subscription URL private.",
+  ],
+  [
+    "Why does macOS show a verification warning?",
+    "Some releases are ad hoc signed. Verify the download and its checksum before opening it. If you trust the release, follow Apple’s guidance in System Settings → Privacy & Security.",
+  ],
+];
+const icons = [Laptop, Monitor, Terminal];
+---
+
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={summary} />
+    <meta name="author" content="Milwad Khosravi" />
+    <link rel="canonical" href={url(base)} />
+    <link rel="icon" href={base + "icon.svg"} type="image/svg+xml" />
+    <meta property="og:url" content={url(base)} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={summary} />
+    <meta property="og:image" content={url(base + "results.jpg")} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem("theme") ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap flex items-center justify-between">
+        <a class="brand" dir="ltr" href={base}>
+          <img src={base + "icon.svg"} width="42" height="42" alt="" />
+          ConfigRelay
+        </a>
+        <nav id="nav">
+          {nav.map(([id, label]) => (
+            <a href={"#" + id}>{label}</a>
+          ))}
+        </nav>
+        <div class="flex items-center controls">
+          <button id="theme" aria-label="Toggle light or dark theme">
+            <Moon size={18} />
+            <Sun size={18} />
+          </button>
+          <a class="docs" href={repo + "#readme"}>
+            Docs
+            <ArrowUpRight size={16} />
+          </a>
+          <button
+            id="menu"
+            aria-label="Toggle navigation"
+            aria-controls="nav"
+            aria-expanded="false"
+          >
+            <Menu />
+            <X />
+          </button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section class="hero relative text-center">
+        <Waves />
+        <div class="relative wrap">
+          <a class="release" href={latest}>
+            <i></i>
+            <span id="release">Latest release</span>
+            <span class="divider"></span>
+            Release notes
+            <ChevronRight size={14} />
+          </a>
+          <h1>
+            {"Find your fastest "}
+            <em>VLESS server</em>.
+          </h1>
+          <p class="lead mx-auto">
+            Collect, test, and rank VLESS configurations from your own network.
+            Free, open source, and built for desktop.
+          </p>
+          <div class="cta flex flex-wrap items-center justify-center gap-3">
+            <a class="btn primary" id="primary" href="#download">
+              <Download size={20} />
+              <span>Download ConfigRelay</span>
+            </a>
+            <a class="btn secondary" href={repo}>
+              <Github />
+              View on GitHub
+              <span id="stars" hidden>
+                <Star size={14} />
+                <span></span>
+              </span>
+            </a>
+          </div>
+          <a class="platforms" href="#download">
+            macOS <i></i> Windows <i></i> Linux
+          </a>
+          <Preview />
+        </div>
+      </section>
+      <section id="features" class="wrap blockSection">
+        <div class="eyebrow">Features</div>
+        <h2>Know which connections hold up.</h2>
+        <p class="sub">
+          Explore the current project. Some features are available in the source
+          build before they reach a packaged release.
+        </p>
+        <div class="featureGrid grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {features.map(([Icon, name, description]) => (
+            <article>
+              <Icon size={24} />
+              <h3>{name}</h3>
+              <p>{description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+      <section class="band" id="guide">
+        <div class="wrap blockSection">
+          <div class="eyebrow">How it works</div>
+          <h2>From source to client in three steps.</h2>
+          <div class="walkthrough grid items-center gap-10 lg:grid-cols-[.8fr_1.2fr]">
+            <div>
+              {steps.map(([key, name, text], i) => (
+                <button
+                  class="step"
+                  data-step={key}
+                  aria-pressed={i === 0 ? "true" : "false"}
+                >
+                  <b>0{i + 1}</b>
+                  <span>
+                    <strong>{name}</strong>
+                    {text}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <figure>
+              {steps.map(([key, name], i) => (
+                <a href={base + key + ".jpg"} data-shot={key} hidden={i !== 0}>
+                  <img
+                    src={base + key + ".jpg"}
+                    width="1680"
+                    height="1200"
+                    loading="lazy"
+                    alt={name}
+                  />
+                </a>
+              ))}
+              <figcaption>
+                Desktop app with sample results · Click to enlarge
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+      <section id="download" class="wrap blockSection">
+        <div class="eyebrow">Downloads</div>
+        <h2>Get ConfigRelay for your desktop.</h2>
+        <p class="sub">
+          <span id="downloadStats"></span>
+          Choose your operating system and processor.
+        </p>
+        <div class="downloads grid md:grid-cols-3 gap-5">
+          {installers.map(({ platform, files }, i) => {
+            const Icon = icons[i];
+            return (
+              <article data-platform={platform}>
+                <div class="flex items-center gap-3">
+                  <Icon />
+                  <h3 dir="ltr">{platform}</h3>
+                </div>
+                <p>{install[i]}</p>
+                {files.map(([label, asset]) => (
+                  <a class="downloadLink" href={download(asset)} dir="ltr">
+                    <span>{label}</span>
+                    <ArrowDownToLine size={17} />
+                  </a>
+                ))}
+              </article>
+            );
+          })}
+        </div>
+        <div class="resources flex flex-wrap gap-6">
+          <a href={latest}>
+            <Terminal size={16} />
+            CLI and all assets
+          </a>
+          <a href={download("SHA256SUMS")}>
+            <ShieldCheck size={16} />
+            SHA-256 checksums
+          </a>
+          <a href={repo + "#quick-start"}>
+            <BookOpen size={16} />
+            Installation guide
+          </a>
+        </div>
+      </section>
+      <section
+        id="faq"
+        class="wrap blockSection grid gap-8 lg:grid-cols-[1fr_1.7fr]"
+      >
+        <div>
+          <div class="eyebrow">FAQ</div>
+          <h2>Common questions</h2>
+        </div>
+        <div>
+          {faqs.map(([question, answer], i) => (
+            <details>
+              <summary>
+                {question}
+                <Plus size={19} />
+              </summary>
+              <p>
+                {answer}{" "}
+                {i === 4 && (
+                  <a href="https://support.apple.com/en-us/102445">
+                    Apple support ↗
+                  </a>
+                )}
+              </p>
+            </details>
+          ))}
+        </div>
+      </section>
+    </main>
+    <footer id="author">
+      <div class="wrap flex flex-wrap items-center justify-between gap-5">
+        <a class="brand" dir="ltr" href={base}>
+          <img src={base + "icon.svg"} alt="" width="34" height="34" />
+          ConfigRelay
+        </a>
+        <p class="flex items-center gap-2">
+          Created by
+          <a
+            href="https://github.com/milwad-dev"
+            rel="author"
+            dir="ltr"
+            class="inline-flex items-center gap-1.5 font-semibold"
+          >
+            <Github /> Milwad Khosravi
+          </a>
+        </p>
+        <div class="flex flex-wrap gap-5">
+          <a href={repo}>GitHub</a>
+          <a href={repo + "/releases"}>Changelog</a>
+          <a href={repo + "/issues"}>Report an issue</a>
+        </div>
+      </div>
+    </footer>
+    <script src="../site.ts"></script>
+  </body>
+</html>
