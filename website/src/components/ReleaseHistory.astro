@@ -1,0 +1,163 @@
+---
+import { ArrowUpRight, Download, Star, Tag } from "@lucide/astro";
+import { repo, latest } from "../releases";
+---
+
+<section class="wrap blockSection" id="releases">
+  <div class="eyebrow">On GitHub</div>
+  <div class="flex flex-wrap justify-between items-center gap-3">
+    <h2>Release history</h2>
+    <a
+      class="flex items-center gap-1 text-sm font-medium"
+      href={repo + "/releases"}
+    >
+      All releases on GitHub <ArrowUpRight size={16} />
+    </a>
+  </div>
+  <div class="metrics grid gap-3 sm:grid-cols-3">
+    <a href="#history" hidden id="totalMetric">
+      <span>
+        <Download size={17} />
+        Total downloads
+      </span>
+      <strong id="total"></strong>
+    </a>
+    <a href={repo + "/stargazers"} hidden id="starMetric">
+      <span>
+        <Star size={17} />
+        GitHub stars
+      </span>
+      <strong id="starCount"></strong>
+    </a>
+    <a href={latest} hidden id="stableMetric">
+      <span>
+        <Tag size={17} />
+        Latest stable
+      </span>
+      <strong id="stable"></strong>
+    </a>
+  </div>
+  <div id="history" hidden class="grid gap-10 md:grid-cols-[1fr_1.7fr]">
+    <div>
+      <h3>Downloads by OS</h3>
+      {["macOS", "Windows", "Linux", "Other"].map((os) => (
+        <div class="osCount" data-os={os} hidden={os === "Other"}>
+          <div class="flex justify-between">
+            <span>{os}</span>
+            <b></b>
+          </div>
+          <div class="track">
+            <div></div>
+          </div>
+        </div>
+      ))}
+      <p>
+        Counts include desktop and CLI packages across all public releases.
+        Repeat downloads count separately.
+      </p>
+    </div>
+    <div>
+      <ol id="versions"></ol>
+      <button id="moreReleases" hidden>
+        Show more releases
+      </button>
+    </div>
+  </div>
+  <p id="unavailable" hidden>
+    Download statistics are unavailable. You can still browse all releases on
+    GitHub.
+  </p>
+</section>
+<style>
+  #releases {
+    border-top: 1px solid var(--edge);
+  }
+  a:hover,
+  button {
+    color: var(--accent);
+  }
+  .metrics {
+    margin: 30px 0 42px;
+  }
+  .metrics:has(> :not([hidden])) a {
+    border-radius: 16px;
+    background: var(--mint);
+    padding: 20px 24px;
+  }
+  .metrics span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  strong {
+    display: block;
+    font-size: clamp(24px, 3vw, 36px);
+    letter-spacing: -0.04em;
+    margin-top: 5px;
+    overflow-wrap: anywhere;
+  }
+  h3 {
+    font-weight: 650;
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+  .osCount {
+    margin-top: 20px;
+    font-size: 15px;
+  }
+  .osCount b {
+    font-family: var(--mono);
+    font-weight: 500;
+  }
+  .track {
+    background: var(--edge);
+    margin-top: 8px;
+  }
+  .track,
+  .track div {
+    height: 7px;
+    border-radius: 8px;
+  }
+  .track div {
+    background: var(--accent);
+  }
+  p {
+    font-size: 14px;
+    line-height: 1.6;
+    margin-top: 22px;
+    color: var(--muted);
+  }
+  ol :global(a) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--edge);
+    font-size: 14px;
+  }
+  ol :global(a:hover) {
+    color: var(--accent);
+  }
+  ol :global(b) {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  ol :global(time) {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  ol :global(small) {
+    flex-shrink: 0;
+    font: 500 13px var(--mono);
+  }
+  button {
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 20px;
+  }
+</style>

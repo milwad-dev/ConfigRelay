@@ -1,12 +1,41 @@
 # ConfigRelay
 
-Find VLESS links that work from your network, rank them by latency, and import them into v2rayN or another compatible client.
+[Website](https://milwad-dev.github.io/ConfigRelay/) · [Latest stable release](https://github.com/milwad-dev/ConfigRelay/releases/latest) · [Release history and downloads](https://milwad-dev.github.io/ConfigRelay/#releases) · [CLI reference](#command-reference) · [Privacy](#privacy)
 
-ConfigRelay runs on macOS, Linux, and Windows. Use the desktop interface for manual or scheduled checks, the CLI for scripts, or a local subscription to keep your client up to date.
+ConfigRelay finds VLESS links that work **from your network**. Collect links from subscriptions, Telegram channels or local files, test them through Xray-core, and import the results into v2rayN or another compatible client.
 
-The checker includes [Xray-core](https://github.com/XTLS/Xray-core/tree/eef6e63bc16d) for encrypted VLESS, XHTTP, WebSocket, gRPC, REALITY and Vision. No separate Xray installation is required. [See supported combinations](#supported-vless-options).
+- **Compare servers.** Sort by latency or use past results to favor reliable connections.
+- **Diagnose failures.** See which checks timed out, failed or used unsupported options.
+- **Keep a client updated.** Schedule checks and [serve a local subscription](#connect-a-desktop-client) that preserves the last successful refresh.
+
+The desktop app and CLI include [Xray-core](https://github.com/XTLS/Xray-core/tree/eef6e63bc16d). See [supported VLESS options](#supported-vless-options) for transport and encryption details.
 
 ## Quick start
+
+Download a desktop package for your system. Choose x64 for Intel or AMD processors and ARM64 for Windows on Arm or ARM Linux. The macOS package supports Apple silicon and Intel.
+
+| Platform | Latest stable download | Setup |
+| --- | --- | --- |
+| macOS 13+ | [Universal DMG](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-macOS.dmg) | [Install in Applications](#native-macos-app-and-menu-bar) |
+| Windows | [x64 ZIP](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-windows-amd64.zip) · [ARM64 ZIP](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-windows-arm64.zip) | Extract and launch `ConfigRelay.exe`. |
+| Linux | [x64 ZIP](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-linux-amd64.zip) · [ARM64 ZIP](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-linux-arm64.zip) | [Install dependencies](#native-windows-and-linux-apps), extract and run `./ConfigRelay`. |
+
+[Checksums](https://github.com/milwad-dev/ConfigRelay/releases/latest/download/SHA256SUMS) · [Portable and CLI packages](https://github.com/milwad-dev/ConfigRelay/releases/latest) · [Build from source](#build-from-source)
+
+### Run your first check
+
+1. Start with the default Telegram channels or choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
+2. Select the sources you trust and click **Run check**. Watch the progress or stop the check at any time.
+3. Choose **Copy links** to copy all passing links in ranked order, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
+
+> A passing check confirms connectivity. It cannot establish whether a proxy operator is trustworthy. The desktop app allows unencrypted VLESS by default. To exclude those links, uncheck **Allow unencrypted VLESS** and save your settings.
+
+<details>
+<summary>Preview the desktop results with sample data</summary>
+
+![ConfigRelay desktop check results with sample servers](website/public/results.jpg)
+
+</details>
 
 ### Native Windows and Linux apps
 
@@ -47,10 +76,6 @@ Open a terminal in the folder containing the executable.
 | --- | --- |
 | macOS or Linux | `./configrelay gui` |
 | Windows PowerShell | `.\configrelay.exe gui` |
-
-1. Start with the default Telegram channels or choose **Add source** to paste VLESS links or enter an HTTPS subscription or public Telegram URL. Use **Load links from file** for a plain-text list up to 4 MiB.
-2. Select the sources you trust and click **Run check**. Watch the progress or stop the check at any time.
-3. Choose **Copy links** to copy all passing links in ranked order, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
 
 The interface opens in a Chrome, Chromium, or Edge app window when available, with a browser fallback. It uses a private session on `127.0.0.1`. Keep the terminal open and press Ctrl+C there to stop the server.
 
@@ -354,5 +379,7 @@ Save the printed public key as the GitHub Actions repository variable `UPDATE_PU
 With the public key set, a missing or mismatched secret fails the release. The signing step publishes `SHA256SUMS.sig` alongside `SHA256SUMS`. This signature authenticates updater packages and is separate from Apple code signing and notarization.
 
 ## Website
+
+The [release dashboard](https://milwad-dev.github.io/ConfigRelay/#releases) shows GitHub stars, the latest stable version, and downloads by OS and release. Counts include desktop and CLI packages, including repeat downloads and prereleases. They do not measure installations or unique users.
 
 See the [website guide](website/README.md) to preview the landing page, update screenshots, or configure GitHub Pages deployment.

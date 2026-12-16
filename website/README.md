@@ -31,4 +31,13 @@ In [Settings → Pages](https://github.com/milwad-dev/ConfigRelay/settings/pages
 
 The deployment target is [milwad-dev.github.io/ConfigRelay/](https://milwad-dev.github.io/ConfigRelay/). Update `site` and `base` in `astro.config.mjs` and the matching tests when moving the site.
 
-Downloads use GitHub's latest release URLs. Keep the filenames in `src/releases.ts` and the build tests in sync with the release workflow. The browser requests the latest release metadata and star count from GitHub. If those requests fail, the release notes and download links remain available.
+Downloads use GitHub's latest release URLs. Keep the filenames in `src/releases.ts` and the build tests in sync with the release workflow.
+
+## Release statistics
+
+The [release history](https://milwad-dev.github.io/ConfigRelay/#releases) uses the public GitHub API directly from the browser. No token, analytics service or app telemetry is required.
+
+- The repository endpoint supplies stars. GitHub’s latest release endpoint supplies the stable version so the label follows the download links.
+- The site reads every page of public releases, including prereleases. It sums ZIP and DMG download counts, excluding checksums. The macOS total includes both `darwin` and `macOS` filenames. Unrecognized packages appear under Other.
+- Each history row links to the release notes. The page shows five releases at a time, newest first. Downloads include repeat requests and cannot identify installations.
+- If a request fails or GitHub rate-limits the browser, direct download links still work. A failed history request hides incomplete totals.
