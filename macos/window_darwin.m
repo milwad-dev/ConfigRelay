@@ -115,7 +115,7 @@
 
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
-    for (NSString *name in @[@"trayState", @"copyText", @"saveLinks"])
+    for (NSString *name in @[@"trayState", @"copyText", @"saveLinks", @"saveReport"])
         [config.userContentController addScriptMessageHandler:self name:name];
     WKWebView *view = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
     self.view = view;
@@ -173,9 +173,10 @@
         [board setString:message.body forType:NSPasteboardTypeString];
         return;
     }
-    if (![message.name isEqualToString:@"saveLinks"]) return;
+    BOOL report = [message.name isEqualToString:@"saveReport"];
+    if (!report && ![message.name isEqualToString:@"saveLinks"]) return;
     NSSavePanel *panel = NSSavePanel.savePanel;
-    panel.nameFieldStringValue = @"verified.txt";
+    panel.nameFieldStringValue = report ? @"diagnostics.json" : @"verified.txt";
     [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
         if (result != NSModalResponseOK) return;
         NSError *error = nil;

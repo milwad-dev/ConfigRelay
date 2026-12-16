@@ -36,6 +36,7 @@ type relayWindow struct {
 	taskbarCreated uint32
 	state          trayState
 	saveText       string
+	saveReport     bool
 }
 
 func wide(s string) *uint16 { return windows.StringToUTF16Ptr(s) }
@@ -152,7 +153,7 @@ func (w *relayWindow) proc(hwnd win.HWND, msg uint32, wp, lp uintptr) uintptr {
 		text := w.saveText
 		w.saveText = ""
 		if text != "" {
-			w.save(text)
+			w.save(text, w.saveReport)
 		}
 		return 0
 	}
@@ -244,12 +245,13 @@ func (w *relayWindow) receive(token, msg string) {
 		}
 	case "releases":
 		win.ShellExecute(w.hwnd, wide("open"), wide(releases), nil, nil, win.SW_SHOWNORMAL)
-	case "copyText", "saveLinks":
+	case "copyText", "saveLinks", "saveReport":
 		var text string
 		if json.Unmarshal(m.Body, &text) != nil || text == "" {
 			return
 		}
-		if m.Name == "saveLinks" {
+		if m.Name != "copyText" {
+			w.saveReport = m.Name == "saveReport"
 			// Open modal dialogs outside WebView2 callbacks.
 			w.saveText = text
 			win.PostMessage(w.hwnd, saveMessage, 0, 0)
@@ -280,12 +282,16 @@ func (w *relayWindow) copy(text string) bool {
 	return true
 }
 
-func (w *relayWindow) save(text string) {
+func (w *relayWindow) save(text string, report bool) {
+	name, ext := "verified.txt", "txt"
+	if report {
+		name, ext = "diagnostics.json", "json"
+	}
 	path := make([]uint16, 32768)
-	copy(path, windows.StringToUTF16("verified.txt"))
-	dialog := win.OPENFILENAME{HwndOwner: w.hwnd, LpstrFile: &path[0], NMaxFile: uint32(len(path)), LpstrDefExt: wide("txt"), Flags: win.OFN_OVERWRITEPROMPT | win.OFN_NOCHANGEDIR | win.OFN_PATHMUSTEXIST}
+	copy(path, windows.StringToUTF16(name))
+	dialog := win.OPENFILENAME{HwndOwner: w.hwnd, LpstrFile: &path[0], NMaxFile: uint32(len(path)), LpstrDefExt: wide(ext), Flags: win.OFN_OVERWRITEPROMPT | win.OFN_NOCHANGEDIR | win.OFN_PATHMUSTEXIST}
 	dialog.LStructSize = uint32(unsafe.Sizeof(dialog))
 	if win.GetSaveFileName(&dialog) && writeAtomic(windows.UTF16ToString(path), []byte(text)) != nil {
-		nativeAlert("Could not save verified links.")
+		nativeAlert("Could not save the file.")
 	}
 }

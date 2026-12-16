@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -154,6 +155,7 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	var timeout time.Duration
 	var concurrency int
 	var options checkOptions
+	var report string
 	defaultInput := "configs.txt"
 	if command == "refresh" {
 		defaultInput, output = "sources.txt", "collected.txt"
@@ -161,6 +163,7 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	}
 	if command == "check" {
 		options.flags(flags)
+		flags.StringVar(&report, "report", "", "write a redacted JSON diagnostic report to a separate file")
 		output = "verified.txt"
 		flags.DurationVar(&timeout, "timeout", 10*time.Second, "deadline per link")
 		flags.IntVar(&concurrency, "concurrency", 4, "maximum parallel checks (1-128)")
@@ -205,7 +208,23 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	case "refresh":
 		data, err = refresh(input, transport, timeout, *target != "-")
 	case "check":
-		data, err = options.run(context.Background(), input, timeout, concurrency, probe.verify, nil)
+		if report != "" && (report == "-" || samePath(report, *source) || samePath(report, *target)) {
+			return errors.New("choose a separate report file")
+		}
+		batch, e := options.prepare(input)
+		if e != nil {
+			return e
+		}
+		data, err = batch.execute(context.Background(), timeout, concurrency, probe.verify, nil, 0)
+		if report != "" {
+			encoded, e := json.MarshalIndent(batch.diagnostics(), "", "  ")
+			if e != nil {
+				return e
+			}
+			if e = writeAtomic(report, append(encoded, '\n')); e != nil {
+				return e
+			}
+		}
 	default:
 		data, err = collect(input)
 	}
@@ -218,6 +237,20 @@ func executeWithTransport(args []string, probe httpsProbe, transport http.RoundT
 	}
 
 	return writeAtomic(*target, data)
+}
+
+func samePath(a, b string) bool {
+	if b == "-" {
+		return false
+	}
+	x, _ := filepath.Abs(a)
+	y, _ := filepath.Abs(b)
+	if x == y {
+		return true
+	}
+	ai, ae := os.Stat(a)
+	bi, be := os.Stat(b)
+	return ae == nil && be == nil && os.SameFile(ai, bi)
 }
 
 func writeAtomic(target string, data []byte) error {
@@ -252,10 +285,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "internal-xray-check" {
-		if !runXrayWorker(os.Stdin) {
-			os.Exit(1)
-		}
-		return
+		os.Exit(runXrayWorker(os.Stdin))
 	}
 	if err := run(); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)

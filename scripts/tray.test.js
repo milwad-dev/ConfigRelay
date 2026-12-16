@@ -8,13 +8,22 @@ for (const bridge of ["WebKit", "WebView2"]) {
 test(bridge + " tray actions use saved settings and keep secrets out of status", async () => {
   const elements = {};
   const getElementById = id => elements[id] ??= {
-    replaceChildren() {}, append() {}, setAttribute() {},
+    replaceChildren() { this.rows = []; }, append() {}, setAttribute() {}, querySelectorAll() { return []; },
+    insertRow() {
+      const row = { cells: [], insertCell() {
+        const cell = { append(value) { this.child = value; } };
+        this.cells.push(cell);
+        return cell;
+      } };
+      (this.rows ??= []).push(row);
+      return row;
+    },
     click() { if (!this.disabled) this.onclick(); },
   };
-  const states = [], calls = [], copies = [], files = [];
+  const states = [], calls = [], copies = [], files = [], reports = [];
   const handler = list => ({ postMessage: value => list.push(value) });
   const window = { webkit: { messageHandlers: {
-    trayState: handler(states), copyText: handler(copies), saveLinks: handler(files),
+    trayState: handler(states), copyText: handler(copies), saveLinks: handler(files), saveReport: handler(reports),
   } } };
   if (bridge === "WebView2") {
     const handlers = window.webkit.messageHandlers;
@@ -67,5 +76,31 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   assert.equal(calls.at(-1), "/api/service/stop");
   assert.equal(states.at(-1).running, false);
   assert(!JSON.stringify(states).includes("fixture"));
+  vm.runInContext(`
+    update({total:1, unsupported:1});
+    update({passed:false});
+    update({rows:[], batch:"fixture-batch", error:"No passes",
+      hosts: {1:"private.example", 2:"other.example"},
+      diagnostics:[
+        {ID:1, Status:"Failed", Transport:"tcp", Detail:"DNS lookup failed", Probes:1, Successes:0, Retries:0},
+        {ID:2, Status:"Unsupported", Transport:"unknown", Detail:"Unsupported transport"}
+      ]});
+    sync();
+  `, context);
+  assert.equal(elements.phase.textContent, "Complete");
+  assert.equal(elements.verified.hidden, true);
+  assert.equal(elements.issueRows.rows[0].cells[3].textContent, "DNS lookup failed");
+  assert.equal(elements.retryAll.disabled, false);
+  elements.report.click();
+  assert.equal(JSON.parse(reports[0]).length, 2);
+  assert(!reports[0].includes("example") && !reports[0].includes("fixture"));
+  elements.tabUnsupported.click();
+  assert.equal(elements.issueRows.rows[0].cells[3].textContent, "Unsupported transport");
+  assert.equal(elements.retryAll.hidden, true);
+  elements.tabPassed.click();
+  assert.equal(elements.verified.hidden, false);
+  assert.equal(elements.issues.hidden, true);
+  elements.save.click();
+  assert.equal(files.at(-1), "fixture-link\n");
 });
 }

@@ -53,23 +53,32 @@ func (p httpsProbe) worker(ctx context.Context, u *url.URL, allowPlaintext bool)
 	}
 	cmd := exec.CommandContext(ctx, exe, "internal-xray-check")
 	cmd.Stdin = strings.NewReader(string(data))
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() >= int(unknownFailure) && exit.ExitCode() < len(failureLabels) {
+			return failure(exit.ExitCode())
+		}
+		return workerFailure
+	}
+	return nil
 }
 
-func runXrayWorker(input io.Reader) bool {
+func runXrayWorker(input io.Reader) int {
 	var job workerInput
 	if json.NewDecoder(io.LimitReader(input, 256<<10)).Decode(&job) != nil || !valid(job.Link) || (job.Host != defaultProbe.host && job.Host != alternateHost) || !job.Deadline.After(time.Now()) {
-		return false
+		return int(workerFailure)
 	}
 	u, _ := url.Parse(job.Link)
 	options := checkOptions{AllowPlaintext: job.AllowPlaintext}
 	config, reason := options.xrayConfig(u)
 	if reason != "" {
-		return false
+		return int(workerFailure)
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), job.Deadline)
 	defer cancel()
-	return (httpsProbe{host: job.Host}).throughXray(ctx, config) == nil
+	if err := (httpsProbe{host: job.Host}).throughXray(ctx, config); err != nil {
+		return int(classify(err, proxyFailure))
+	}
+	return 0
 }
 
 func (p httpsProbe) throughXray(ctx context.Context, config *core.Config) error {

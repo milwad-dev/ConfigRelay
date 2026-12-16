@@ -36,7 +36,7 @@ const scores = new WeakMap();
 // individual named handlers. Browser sessions keep their normal controls.
 const webview = window.chrome?.webview;
 const native = webview ? Object.fromEntries(
-  ["trayState", "copyText", "saveLinks", "releases"].map(name => [
+  ["trayState", "copyText", "saveLinks", "saveReport", "releases"].map(name => [
     name, { postMessage: body => webview.postMessage(JSON.stringify({token, name, body})) },
   ]),
 ) : window.webkit?.messageHandlers;
@@ -64,6 +64,7 @@ if (native?.trayState) {
   };
 }
 let editing, checkedSources = [];
+let diagnostics = [], issueHosts = {}, batch = "", batchSources = [], activeFilter = "Passed";
 let sources = [],
   controller,
   rows = [],
@@ -84,6 +85,10 @@ function scheduleInfo() {
   }[mode];
 }
 function changed() {
+  if (batch) {
+    batch = "";
+    selectResults(activeFilter);
+  }
   if (!auto) return;
   auto = false;
   clearTimeout(nextTimer);
@@ -101,6 +106,8 @@ function scheduleNext(immediate = false) {
 function options() {
   return {
     Timeout: +$("timeout").value,
+    Endpoint: $("endpoint").value,
+    Retries: +$("retries").value,
     Transport: $("transport").value,
     AllowPlaintext: $("plaintext").checked,
     Reliability: $("ranking").value === "reliable",
@@ -208,6 +215,9 @@ function sync() {
   $("run").disabled = pending || (!controller && !any);
   $("controls").disabled = $("preferences").disabled = pending || !!controller;
   $("forget").disabled = !saved;
+  $("retryAll").disabled = pending || !!controller || !batch;
+  for (const button of $("issueRows").querySelectorAll("button"))
+    button.disabled = $("retryAll").disabled;
   $("stopService").disabled = pending || !!controller;
   $("all").hidden = sources.length < 2;
   $("all").textContent = sources.every((s) => s.selected)
@@ -365,23 +375,58 @@ function exportText() {
   return rows.map((r) => r.Link).join("\n") + "\n";
 }
 $("copy").onclick = () => copy(exportText());
-$("save").onclick = () => {
-  if (native?.saveLinks) {
-    native.saveLinks.postMessage(exportText());
+function saveText(text, report = false) {
+  const handler = report ? native?.saveReport : native?.saveLinks;
+  if (handler) {
+    handler.postMessage(text);
     return;
   }
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(
-    new Blob([exportText()], { type: "text/plain" }),
-  );
-  link.download = "verified.txt";
+  link.href = URL.createObjectURL(new Blob([text], {type: report ? "application/json" : "text/plain"}));
+  link.download = report ? "diagnostics.json" : "verified.txt";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-};
-function showResults(data) {
+}
+$("save").onclick = () => saveText(exportText());
+$("report").onclick = () => saveText(JSON.stringify(diagnostics, null, 2) + "\n", true);
+$("retryAll").onclick = () => runCheck(null, -1);
+const resultFilters = ["Passed", "Failed", "Unsupported"];
+for (const name of resultFilters) $("tab" + name).onclick = () => selectResults(name);
+function selectResults(name) {
+  activeFilter = name;
+  for (const filter of resultFilters)
+    $("tab" + filter).setAttribute("aria-pressed", String(name === filter));
+  $("verified").hidden = name !== "Passed";
+  $("issues").hidden = name === "Passed";
+  $("issueRows").replaceChildren();
+  if (name === "Passed") return;
+  const items = diagnostics.filter(d => d.Status === name);
+  $("retryAll").hidden = name !== "Failed" || !batch;
+  $("issueHint").textContent = !items.length ? "No " + name.toLowerCase() + " links." :
+    name === "Unsupported" ? "Skipped before connecting." :
+    batch ? "Retry uses the original settings and sources." : "Run a new check to apply changes.";
+  for (const d of items) {
+    const tr = $("issueRows").insertRow();
+    for (const value of [d.ID, issueHosts[d.ID], d.Transport.toUpperCase(), d.Detail])
+      tr.insertCell().textContent = value;
+    if (d.Probes) {
+      const note = document.createElement("small");
+      note.textContent = d.Successes + "/" + d.Probes + " passed · retries " + d.Retries;
+      tr.cells[3].append(note);
+    }
+    const action = tr.insertCell();
+    if (name === "Failed" && batch) {
+      const btn = document.createElement("button");
+      btn.className = "link";
+      btn.textContent = "Retry";
+      btn.disabled = pending || !!controller;
+      btn.onclick = () => runCheck(null, d.ID);
+      action.append(btn);
+    }
+  }
+}
+function showResults(data, reliable) {
   rows = data;
-  const reliable = $("ranking").value === "reliable";
-  $("count").textContent = rows.length;
   $("waiting").hidden = true;
   $("table").hidden = false;
   $("previous").textContent =
@@ -415,12 +460,27 @@ function update(event) {
     event.scores.forEach((score, i) => scores.set(checkedSources[i], score));
     render();
   }
-  if (event.error) throw Error(event.error);
-  if (event.rows) {
-    showResults(event.rows);
+  if (event.diagnostics) {
+    diagnostics = event.diagnostics;
+    issueHosts = event.hosts;
+    batch = event.batch;
+    batchSources = checkedSources;
+    $("report").disabled = !diagnostics.length;
+    $("failedCount").textContent = failed;
+    $("unsupportedCount").textContent = event.diagnostics.filter(d => d.Status === "Unsupported").length;
+    $("count").textContent = event.rows.length;
+    if (event.rows.length) showResults(event.rows, event.reliable);
+    else if (rows.length) $("previous").textContent = "Previous verified links · none passed this check";
+    selectResults(event.rows.length ? "Passed" : failed ? "Failed" : "Unsupported");
+    if (event.error) notice(event.error);
+    if (!total) {
+      $("progress").value = 1;
+      $("percent").textContent = "100%";
+    }
     $("phase").textContent = "Complete";
     return;
   }
+  if (event.error) throw Error(event.error);
   if (event.source) {
     $("phase").textContent = "Fetching " + checkedSources[event.source - 1].title;
     return;
@@ -449,7 +509,8 @@ function update(event) {
   $("percent").textContent = Math.floor($("progress").value * 100) + "%";
 }
 $("run").onclick = () => runCheck();
-async function runCheck(only) {
+async function runCheck(only, retry = 0) {
+  if (retry && (!batch || controller || pending)) return;
   if (controller) {
     controller.abort();
     return;
@@ -460,9 +521,9 @@ async function runCheck(only) {
   const named = chosen.filter(s => s.name);
   const remote = chosen.filter(s => s.address);
   const groups = chosen.filter(s => s.links);
-  checkedSources = [...named, ...remote, ...groups];
-  for (const s of chosen) scores.delete(s);
-  const body = JSON.stringify({
+  checkedSources = retry ? batchSources : [...named, ...remote, ...groups];
+  if (!retry) for (const s of chosen) scores.delete(s);
+  const body = JSON.stringify(retry ? {Retry: retry, Batch: batch} : {
     names: named.map(s => s.name),
     extra: remote.map(s => s.address),
     groups: groups.map(s => s.links),
@@ -530,6 +591,8 @@ async function init() {
       $("workers").value = saved.Concurrency;
       $("ranking").value = saved.Reliability ? "reliable" : "speed";
       $("transport").value = saved.Transport;
+      $("endpoint").value = saved.Endpoint || "";
+      $("retries").value = saved.Retries || 0;
       $("plaintext").checked = saved.AllowPlaintext;
       $("autoUpdate").checked = !!saved.AutoUpdate;
       $("minutes").value = saved.Minutes;

@@ -34,9 +34,21 @@ type desktop struct {
 	transport   http.RoundTripper
 	verify      func(context.Context, *url.URL) error
 	busy        atomic.Bool
+	last        *desktopBatch
+}
+
+// Access is serialized by desktop.busy. Never send failed credentials to the UI.
+type desktopBatch struct {
+	token       string
+	batch       *checkBatch
+	scores      *sourceScores
+	timeout     time.Duration
+	concurrency int
 }
 
 type selection struct {
+	Retry int
+	Batch string
 	checkOptions
 	Names                []string
 	Extra                []string
@@ -47,7 +59,7 @@ type selection struct {
 
 func (d *desktop) selected(s selection) ([]source, error) {
 	if !s.valid() {
-		return nil, errors.New("invalid transport filter")
+		return nil, errors.New("invalid transport, endpoint or retry count")
 	}
 	if s.Timeout < 1 || s.Timeout > 120 || s.Concurrency < 1 || s.Concurrency > 128 || len(s.Names)+len(s.Extra)+len(s.Groups) > 64 {
 		return nil, errors.New("invalid check settings or too many sources")
@@ -160,11 +172,6 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid input or request exceeds 8 MiB.", 400)
 		return
 	}
-	sources, err := d.selected(s)
-	if err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	w.Header().Set("Content-Type", "application/x-ndjson")
@@ -175,14 +182,52 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 	}
-	scores := newSourceScores(len(sources) + len(s.Groups))
-	input, err := d.input(ctx, s, sources, func(i int) {
-		send(map[string]int{"source": i + 1, "count": len(sources)})
-	}, scores)
-	if err != nil {
-		send(map[string]string{"error": err.Error()})
-		return
+	var current desktopBatch
+	if s.Retry != 0 {
+		if d.last == nil || s.Batch != d.last.token || s.Retry < -1 {
+			send(map[string]string{"error": "Results expired. Run a new check."})
+			return
+		}
+		current = *d.last
+		// Keep the previous snapshot intact if the user cancels this retry.
+		copyBatch := *current.batch
+		copyBatch.results = append([]result(nil), copyBatch.results...)
+		current.batch = &copyBatch
+		if s.Retry > 0 {
+			found := false
+			for _, r := range copyBatch.results {
+				if r.id == s.Retry && !r.passed {
+					found = true
+					break
+				}
+			}
+			if !found {
+				send(map[string]string{"error": "Only failed links can be retried."})
+				return
+			}
+		}
+	} else {
+		sources, err := d.selected(s)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		scores := newSourceScores(len(sources) + len(s.Groups))
+		input, err := d.input(ctx, s, sources, func(i int) {
+			send(map[string]int{"source": i + 1, "count": len(sources)})
+		}, scores)
+		if err != nil {
+			send(map[string]string{"error": err.Error()})
+			return
+		}
+		b, err := s.prepare(input)
+		if err != nil {
+			send(map[string]string{"error": err.Error()})
+			return
+		}
+		current = desktopBatch{batch: b, scores: scores, timeout: time.Duration(s.Timeout) * time.Second, concurrency: s.Concurrency}
 	}
+	b := current.batch
 	type row struct {
 		Host, Link, Transport string
 		MS                    int64
@@ -190,28 +235,42 @@ func (d *desktop) check(w http.ResponseWriter, r *http.Request) {
 		Score                 int
 		Sources               []int
 	}
-	byLink := map[string]row{}
-	data, err := s.run(ctx, input, time.Duration(s.Timeout)*time.Second, s.Concurrency, d.verify, func(p checkProgress) {
+	_, err := b.execute(ctx, current.timeout, current.concurrency, d.verify, func(p checkProgress) {
 		if p.Result == nil {
 			send(map[string]any{"total": p.Total, "unsupported": p.Unsupported, "reasons": p.Reasons, "filtered": p.Filtered})
-			return
+		} else {
+			send(map[string]bool{"passed": p.Result.passed})
 		}
-		result := p.Result
-		owners := scores.record(result)
-		if result.passed {
-			byLink[result.link] = row{result.proxy.Host, result.link, transportName(result.proxy), result.elapsed.Milliseconds(), result.successes, percent(result.successes, s.attempts()), owners}
-		}
-		send(map[string]bool{"passed": result.passed})
-	})
-	if err != nil {
-		send(map[string]any{"error": err.Error(), "scores": scores.stats})
+	}, s.Retry)
+	if ctx.Err() != nil {
 		return
 	}
-	rows := make([]row, 0, len(byLink))
-	for link := range strings.SplitSeq(strings.TrimSuffix(string(data), "\n"), "\n") {
-		rows = append(rows, byLink[link])
+	scores := current.scores
+	for i, stat := range scores.stats {
+		scores.stats[i] = sourceStat{Found: stat.Found}
 	}
-	send(map[string]any{"rows": rows, "scores": scores.stats})
+	rows := make([]row, 0)
+	for i := range b.results {
+		r := &b.results[i]
+		owners := scores.record(r)
+		if r.passed {
+			delete(b.hosts, r.id)
+			rows = append(rows, row{r.proxy.Host, r.link, transportName(r.proxy), r.elapsed.Milliseconds(), r.successes, percent(r.successes, b.attempts()), owners})
+		} else {
+			b.hosts[r.id] = r.proxy.Host
+		}
+	}
+	d.last = nil
+	current.token = ""
+	if len(rows) < len(b.results) {
+		current.token = rand.Text()
+		d.last = &current
+	}
+	event := map[string]any{"rows": rows, "scores": scores.stats, "diagnostics": b.diagnostics(), "hosts": b.hosts, "batch": current.token, "reliable": b.Reliability}
+	if err != nil {
+		event["error"] = err.Error()
+	}
+	send(event)
 }
 
 func launchDesktop(address string) error {

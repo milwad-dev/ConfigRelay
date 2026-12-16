@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -88,7 +89,8 @@ func TestCheckCommand(t *testing.T) {
 				timeout = "300ms"
 			}
 			start := time.Now()
-			err = execute([]string{"check", "-input", input, "-output", output, "-timeout", timeout}, probe)
+			report := filepath.Join(dir, "diagnostics.json")
+			err = execute([]string{"check", "-input", input, "-output", output, "-timeout", timeout, "-report", report}, probe)
 			if time.Since(start) > 3*time.Second {
 				t.Error("deadline exceeded")
 			}
@@ -96,6 +98,18 @@ func TestCheckCommand(t *testing.T) {
 			<-done
 			if (err == nil) != tc.pass {
 				t.Fatal("unexpected command outcome", err)
+			}
+			raw, readErr := os.ReadFile(report)
+			var diagnostics []diagnostic
+			if readErr != nil || json.Unmarshal(raw, &diagnostics) != nil || len(diagnostics) != 1 || bytes.Contains(raw, []byte("11111111")) || bytes.Contains(raw, []byte("127.0.0.1")) {
+				t.Fatal("missing or unsafe diagnostics")
+			}
+			d := diagnostics[0]
+			if (d.Status == "Passed") != tc.pass || !tc.pass && d.Detail == "" {
+				t.Fatal("incorrect diagnostic status")
+			}
+			if tc.name == "timeout" && d.Detail != timeoutFailure.Error() || tc.name == "redirect" && d.Detail != statusFailure.Error() {
+				t.Fatal("incorrect timeout or HTTP diagnosis")
 			}
 			want := "previous"
 			if tc.pass {

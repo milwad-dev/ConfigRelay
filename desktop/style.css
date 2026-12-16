@@ -247,8 +247,7 @@ input[type="checkbox"] {
   font-size: 13px;
 }
 #phase,
-#state,
-#count {
+#state {
   border-radius: 30px;
   font-size: 13px;
   background: #e6f6f1;
@@ -275,11 +274,6 @@ input[type="checkbox"] {
 }
 #schedule #stopService {
   color: #993c40;
-}
-#count {
-  margin-left: 5px;
-  background: #eef2f6;
-  color: var(--muted);
 }
 .counts {
   margin: 22px 0 8px;
@@ -435,4 +429,38 @@ li {
   #run {
     width: 100%;
   }
+}
+.resultFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0;
+}
+.resultFilters button {
+  font-size: 13px;
+  padding: 7px 10px;
+}
+.resultFilters span {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.resultFilters [aria-pressed="true"] {
+  color: #075d52;
+  border-color: #138778;
+  background: #e6f6f1;
+}
+.issueTable {
+  max-height: 430px;
+  overflow: auto;
+}
+#issueHint {
+  font-size: 13px;
+}
+#issues .line {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#endpoint {
+  max-width: 56%;
 }

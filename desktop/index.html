@@ -90,6 +90,17 @@
                   max="120"
                   value="10"
               /></label>
+              <label>Test endpoint<select id="endpoint">
+                <option value="">Automatic</option>
+                <option value="connectivitycheck.gstatic.com" title="connectivitycheck.gstatic.com">Connectivity check</option>
+                <option value="www.gstatic.com">www.gstatic.com</option>
+              </select></label>
+              <label>Retries per probe<select id="retries">
+                <option value="0">Off</option>
+                <option value="1">1 retry</option>
+                <option value="2">2 retries</option>
+              </select></label>
+              <p class="hint">Transient connection failures can be retried within the same timeout.</p>
               <label>Allow unencrypted VLESS<input id="plaintext" type="checkbox" aria-describedby="plaintext-warning" /></label>
               <p id="plaintext-warning">
                 Network observers can read the VLESS credential and destination
@@ -148,45 +159,61 @@
           <p id="notice" role="alert" hidden></p>
           <section class="results">
             <div class="line">
-              <h2>Verified links <span id="count">0</span></h2>
+              <h2>Check results</h2>
+              <button id="report" disabled title="JSON without server addresses, links or source names">Save redacted report</button>
+            </div>
+            <div class="resultFilters" role="group" aria-label="Show results">
+              <button id="tabPassed" aria-pressed="true">Passed <span id="count">0</span></button>
+              <button id="tabFailed" aria-pressed="false">Failed <span id="failedCount">0</span></button>
+              <button id="tabUnsupported" aria-pressed="false">Unsupported <span id="unsupportedCount">0</span></button>
+            </div>
+            <div id="issues" hidden>
+              <div class="line"><p id="issueHint"></p><button id="retryAll">Retry failed</button></div>
+              <div class="issueTable">
+                <table><thead><tr><th>Link</th><th>Server</th><th>Type</th><th>Details</th><th>Action</th></tr></thead>
+                  <tbody id="issueRows"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="verified">
               <div class="actions">
                 <button id="save" disabled>Save file</button
                 ><button id="copy" disabled>Copy links</button>
               </div>
-            </div>
-            <div id="waiting">
-              <svg viewBox="0 0 120 52" width="120" aria-hidden="true">
-                <path stroke="#a1cdc6" stroke-dasharray="3 4" d="M0 26h120" />
-                <path
-                  fill="none"
-                  stroke="#138778"
-                  stroke-width="2.5"
-                  stroke-linejoin="round"
-                  d="M14 26h22l7-9 10 24L64 6l9 26 6-6h27"
-                />
-                <g fill="#138778">
-                  <circle cx="14" cy="26" r="3" />
-                  <circle cx="106" cy="26" r="3" />
-                </g>
-              </svg>
-              <h3>No verified links yet</h3>
-              <p>Run a check to rank passing links by latency.</p>
-            </div>
-            <div id="table" hidden>
-              <p id="previous"></p>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>Server</th>
-                    <th>Type</th>
-                    <th>Probes</th>
-                    <th>Latency</th>
-                    <th>Import</th>
-                  </tr>
-                </thead>
-                <tbody id="rows"></tbody>
-              </table>
+              <div id="waiting">
+                <svg viewBox="0 0 120 52" width="120" aria-hidden="true">
+                  <path stroke="#a1cdc6" stroke-dasharray="3 4" d="M0 26h120" />
+                  <path
+                    fill="none"
+                    stroke="#138778"
+                    stroke-width="2.5"
+                    stroke-linejoin="round"
+                    d="M14 26h22l7-9 10 24L64 6l9 26 6-6h27"
+                  />
+                  <g fill="#138778">
+                    <circle cx="14" cy="26" r="3" />
+                    <circle cx="106" cy="26" r="3" />
+                  </g>
+                </svg>
+                <h3>No verified links yet</h3>
+                <p>Run a check to rank passing links by latency.</p>
+              </div>
+              <div id="table" hidden>
+                <p id="previous"></p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Rank</th>
+                      <th>Server</th>
+                      <th>Type</th>
+                      <th>Probes</th>
+                      <th>Latency</th>
+                      <th>Import</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rows"></tbody>
+                </table>
+              </div>
             </div>
           </section>
         </div>

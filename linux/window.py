@@ -137,10 +137,10 @@ def close_window(*_):
 window.connect("delete-event", close_window)
 
 
-def save(text):
-    dialog = Gtk.FileChooserNative.new("Save verified links", window, Gtk.FileChooserAction.SAVE,
+def save(text, report):
+    dialog = Gtk.FileChooserNative.new("Save diagnostics" if report else "Save verified links", window, Gtk.FileChooserAction.SAVE,
                                        "Save", "Cancel")
-    dialog.set_current_name("verified.txt")
+    dialog.set_current_name("diagnostics.json" if report else "verified.txt")
     dialog.set_do_overwrite_confirmation(True)
     try:
         if dialog.run() == Gtk.ResponseType.ACCEPT:
@@ -155,7 +155,7 @@ def save(text):
                     raise
     except OSError:
         error = Gtk.MessageDialog(transient_for=window, message_type=Gtk.MessageType.ERROR,
-                                  buttons=Gtk.ButtonsType.CLOSE, text="Could not save verified links.")
+                                  buttons=Gtk.ButtonsType.CLOSE, text="Could not save the file.")
         error.run()
         error.destroy()
     finally:
@@ -181,14 +181,14 @@ def message(_manager, result, name):
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         clipboard.set_text(value.to_string(), -1)
         clipboard.store()
-    elif name == "saveLinks":
-        save(value.to_string())
+    elif name in ("saveLinks", "saveReport"):
+        save(value.to_string(), name == "saveReport")
     elif name == "releases":
         Gio.AppInfo.launch_default_for_uri("https://github.com/milwad-dev/ConfigRelay/releases", None)
 
 
 manager = view.get_user_content_manager()
-for channel in ("trayState", "copyText", "saveLinks", "releases"):
+for channel in ("trayState", "copyText", "saveLinks", "saveReport", "releases"):
     manager.connect("script-message-received::" + channel, message, channel)
     manager.register_script_message_handler(channel)
 window.show_all()

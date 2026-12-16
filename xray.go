@@ -144,7 +144,7 @@ func (p tcpProfile) connect(ctx context.Context, conn net.Conn, roots *x509.Cert
 	if p.serverName != "" {
 		outer := tls.Client(conn, &tls.Config{ServerName: p.serverName, RootCAs: roots, MinVersion: tls.VersionTLS12})
 		if err := outer.HandshakeContext(ctx); err != nil {
-			return nil, err
+			return nil, classify(err, proxyTLSFailure)
 		}
 		conn = outer
 	}

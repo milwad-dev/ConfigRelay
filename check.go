@@ -20,11 +20,13 @@ func supported(u *url.URL) bool {
 }
 
 type result struct {
-	successes int
-	link      string
-	proxy     *url.URL
-	elapsed   time.Duration
-	passed    bool
+	id, probes, retries int
+	failure             failure
+	successes           int
+	link                string
+	proxy               *url.URL
+	elapsed             time.Duration
+	passed              bool
 }
 
 func check(input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error) ([]byte, error) {
@@ -46,14 +48,27 @@ type checkOptions struct {
 	AllowPlaintext bool
 	Reliability    bool
 	Transport      string
+	Endpoint       string
+	Retries        int
 }
 
 func (o *checkOptions) flags(flags *flag.FlagSet) {
+	flags.StringVar(&o.Endpoint, "endpoint", "", "HTTPS 204 endpoint: auto, connectivitycheck.gstatic.com or www.gstatic.com")
+	flags.IntVar(&o.Retries, "retries", 0, "extra attempts per probe for transient failures (0-2)")
 	flags.BoolVar(&o.Reliability, "reliability", false, "rank by success rate across three probes, then mean latency")
 	flags.BoolVar(&o.AllowPlaintext, "allow-plaintext", false, "allow unencrypted VLESS (exposes credentials and destination)")
 	flags.StringVar(&o.Transport, "transport", "", "limit checks to tcp, xhttp, ws, httpupgrade or grpc")
 }
+
 func (o checkOptions) valid() bool {
+	if o.Retries < 0 || o.Retries > 2 {
+		return false
+	}
+	switch o.Endpoint {
+	case "", "auto", defaultProbe.host, alternateHost:
+	default:
+		return false
+	}
 	switch o.Transport {
 	case "", "tcp", "ws", "grpc", "xhttp", "httpupgrade":
 		return true
@@ -76,7 +91,7 @@ func transportName(u *url.URL) string {
 	}
 }
 
-// attempts return how many attempts
+// attempts counts scheduled probes, excluding automatic retries.
 func (o checkOptions) attempts() int {
 	if o.Reliability {
 		return 3
@@ -86,11 +101,38 @@ func (o checkOptions) attempts() int {
 }
 
 func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress)) ([]byte, error) {
-	if !o.valid() {
-		return nil, errors.New("transport must be tcp, xhttp, ws, httpupgrade or grpc")
+	b, err := o.prepare(input)
+	if err != nil {
+		return nil, err
 	}
-	parent = context.WithValue(parent, plaintextPermission{}, o.AllowPlaintext)
-	attempts := o.attempts()
+	return b.execute(parent, timeout, concurrency, verify, progress, 0)
+}
+
+type checkBatch struct {
+	checkOptions
+	results  []result
+	skipped  []diagnostic
+	hosts    map[int]string
+	filtered int
+	reasons  map[string]int
+}
+
+func (b *checkBatch) diagnostics() []diagnostic {
+	out := make([]diagnostic, 0, len(b.results)+len(b.skipped))
+	for _, r := range b.results {
+		out = append(out, r.diagnostic())
+	}
+	return append(out, b.skipped...)
+}
+
+func (o checkOptions) prepare(input io.Reader) (*checkBatch, error) {
+	if o.Retries < 0 || o.Retries > 2 {
+		return nil, errors.New("retries must be between 0 and 2")
+	}
+	if !o.valid() {
+		return nil, errors.New("invalid transport or endpoint, see -help")
+	}
+	b := &checkBatch{checkOptions: o, hosts: map[int]string{}}
 	links, err := readLinks(input)
 	if err != nil {
 		return nil, err
@@ -99,25 +141,47 @@ func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.
 	var results []result
 	filtered := 0
 	reasons := map[string]int{}
-	for _, link := range links {
+	for i, link := range links {
 		u, _ := url.Parse(link) // Already validated by readLinks.
 		if _, reason := o.parseTransport(u); reason != "" {
 			reasons[reason]++
+			transport := transportName(u)
+			if kind := u.Query().Get("type"); transport == "tcp" && kind != "" && kind != "tcp" && kind != "raw" {
+				transport = "unknown"
+			}
+			b.skipped = append(b.skipped, diagnostic{ID: i + 1, Status: "Unsupported", Transport: transport, Detail: reason})
+			b.hosts[i+1] = u.Host
 		} else if o.Transport != "" && transportName(u) != o.Transport {
 			filtered++
 		} else {
-			results = append(results, result{link: link, proxy: u})
+			results = append(results, result{id: i + 1, link: link, proxy: u})
 		}
 	}
 	for reason, count := range reasons {
 		fmt.Fprintf(os.Stderr, "%d unsupported: %s\n", count, reason)
 	}
 
-	unsupported := len(links) - len(results) - filtered
+	b.results, b.filtered, b.reasons = results, filtered, reasons
+	return b, nil
+}
+
+// retry is zero for a fresh run, -1 for all failures or a single candidate ID.
+func (b *checkBatch) execute(parent context.Context, timeout time.Duration, concurrency int, verify func(context.Context, *url.URL) error, progress func(checkProgress), retry int) ([]byte, error) {
+	o := b.checkOptions
+	parent = context.WithValue(parent, plaintextPermission{}, o.AllowPlaintext)
+	attempts := o.attempts()
+	results, filtered, reasons, unsupported := b.results, b.filtered, b.reasons, len(b.skipped)
 	if filtered > 0 {
 		fmt.Fprintf(os.Stderr, "%d excluded by transport filter.\n", filtered)
 	}
 	var report sync.Mutex
+	notify := func(r *result) {
+		if progress != nil {
+			report.Lock()
+			progress(checkProgress{Result: r})
+			report.Unlock()
+		}
+	}
 	if progress != nil {
 		progress(checkProgress{Total: len(results), Unsupported: unsupported, Filtered: filtered, Reasons: reasons})
 	}
@@ -129,24 +193,20 @@ func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.
 				if parent.Err() != nil {
 					return
 				}
+				*r = result{id: r.id, proxy: r.proxy, link: r.link}
 				ctx, cancel := context.WithTimeout(parent, timeout)
+				deadline, _ := ctx.Deadline()
 				for i := range attempts {
 					if ctx.Err() != nil {
+						r.failure = timeoutFailure
 						break
 					}
-					// Split the remaining candidate deadline between outstanding probes.
-					deadline, _ := ctx.Deadline()
 					attempt, finish := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(attempts-i))
-					if i == 1 {
+					if o.Endpoint == alternateHost || i == 1 && o.Endpoint != defaultProbe.host {
 						attempt = context.WithValue(attempt, alternateEndpoint{}, true)
 					}
-					start := time.Now()
-					err := verify(attempt, r.proxy)
-					elapsed := time.Since(start)
-					if err == nil && attempt.Err() == nil && time.Now().Before(deadline) {
-						r.successes++
-						r.elapsed += elapsed
-					}
+					r.probes++
+					o.probe(attempt, r, verify)
 					finish()
 				}
 				r.passed = r.successes > attempts/2
@@ -154,17 +214,17 @@ func (o checkOptions) run(parent context.Context, input io.Reader, timeout time.
 					r.elapsed /= time.Duration(r.successes)
 				}
 				cancel()
-				if progress != nil {
-					report.Lock()
-					progress(checkProgress{Result: r})
-					report.Unlock()
-				}
+				notify(r)
 			}
 		})
 	}
 
 dispatch:
 	for i := range results {
+		if retry != 0 && (results[i].passed || retry != -1 && results[i].id != retry) {
+			notify(&results[i])
+			continue
+		}
 		select {
 		case jobs <- &results[i]:
 		case <-parent.Done():
@@ -182,12 +242,17 @@ dispatch:
 		if results[i].successes != results[j].successes {
 			return results[i].successes > results[j].successes
 		}
+		if results[i].elapsed == results[j].elapsed {
+			return results[i].id < results[j].id
+		}
 		return results[i].elapsed < results[j].elapsed
 	})
 	var output bytes.Buffer
 	passed := 0
 	for _, r := range results {
-		if r.passed {
+		if !r.passed {
+			fmt.Fprintf(os.Stderr, "Link %d failed: %s\n", r.id, r.failure)
+		} else {
 			passed++
 			fmt.Fprintln(&output, r.link)
 			fmt.Fprintf(os.Stderr, "Rank %d: %s (%d/%d passed, %d%%)\n", passed, r.elapsed.Round(time.Microsecond), r.successes, attempts, percent(r.successes, attempts))

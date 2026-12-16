@@ -146,11 +146,26 @@ For a stability check, select **Reliability** under **Rank by** in the GUI, or u
 ./configrelay check -transport tcp -reliability -timeout 30s
 ```
 
-Both `check` and `serve` accept `-transport tcp`, `xhttp`, `ws`, `httpupgrade` or `grpc`. Omit the filter to test all supported links. Reliability mode splits the per-link timeout across three probes. The middle probe uses `https://www.gstatic.com/generate_204`. Links must pass at least twice. Three successes rank above two, then lower mean latency wins. The default remains a single probe. Results describe the current run only.
+Both `check` and `serve` accept `-transport tcp`, `xhttp`, `ws`, `httpupgrade` or `grpc`. Omit the filter to test all supported links. Reliability mode splits the per-link timeout across three probes. In automatic mode the middle probe uses `https://www.gstatic.com/generate_204`. Links must pass at least twice. Three successes rank above two, then lower mean latency wins. The default remains a single probe. Results describe the current run only.
+
+### Diagnose failures and retry links
+
+The desktop **Check results** panel separates **Passed**, **Failed** and **Unsupported** links. Failed links show a reason such as DNS lookup failure, TCP refusal, proxy handshake failure, TLS certificate rejection, timeout or an unexpected HTTP response. Xray can close a tunnel without exposing the underlying failure. In that case the result gives the last observable stage. Unsupported links show the option that prevented a check.
+
+- Use **Retry** on one failed row or **Retry failed** for the whole failed set. The app keeps the latest retryable check in memory, reuses its settings without fetching sources again and recomputes rankings and source scores. Passing links stay in the results. After changing sources or settings, run a new check.
+- **Test endpoint** lets you choose automatic selection or pin every probe to one of the two HTTPS hosts below. The checker always requests `/generate_204` on port 443. Both hosts belong to Google. A network that blocks both can cause every check to fail.
+- **Retries per probe** defaults to off. Choose one or two to retry timeouts, DNS and TCP errors and interrupted connections. Retries wait 100 ms then 200 ms and share the original deadline. A scheduled probe counts at most once toward reliability. Latency measures successful attempts only. Longer timeouts may help when using both retries and reliability mode.
+- **Save redacted report** exports the latest completed check as JSON, even when nothing passed. The report uses one-based positions in the deduplicated list and omits credentials, server addresses, source names, URLs, labels and raw errors. Transport-filtered links are excluded. **Save file** and **Copy links** still use the most recent successful result.
+
+Both `check` and `serve` accept `-retries 0` through `2` and `-endpoint auto`, `connectivitycheck.gstatic.com` or `www.gstatic.com`. Use `-report` with `check` to write a separate JSON file. If no links pass, the command still exits with an error and preserves the previous verified export.
+
+```sh
+./configrelay check -input configs.txt -endpoint www.gstatic.com -retries 1 -timeout 20s -report diagnostics.json
+```
 
 ### What a passing check means
 
-ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.gstatic.com/generate_204`. The destination certificate must validate and the endpoint must return HTTP 204. The checker never follows redirects. Latency includes worker startup where applicable, proxy setup, handshakes and receipt of response headers.
+By default, ConfigRelay sends an HTTPS GET through the proxy to `https://connectivitycheck.gstatic.com/generate_204`. The destination certificate must validate and the endpoint must return HTTP 204. The checker never follows redirects. Latency includes worker startup where applicable, proxy setup, handshakes and receipt of response headers.
 
 | Result | Meaning |
 | --- | --- |
