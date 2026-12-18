@@ -1,9 +1,48 @@
-# ConfigRelay
+<p align="center">
+  <a href="https://milwad-dev.github.io/ConfigRelay/">
+    <img src="website/public/icon.svg" width="104" height="104" alt="ConfigRelay logo">
+  </a>
+</p>
 
-[Website](https://milwad-dev.github.io/ConfigRelay/) · [Latest stable release](https://github.com/milwad-dev/ConfigRelay/releases/latest) · [Release history and downloads](https://milwad-dev.github.io/ConfigRelay/#releases) · [CLI reference](#command-reference) · [Privacy](#privacy)
+<h1 align="center">ConfigRelay</h1>
 
-ConfigRelay finds VLESS links that work **from your network**. Collect links from subscriptions, Telegram channels or local files, test them through Xray-core, and import the results into v2rayN or another compatible client.
+<p align="center">
+  Find VLESS servers that work on your network and keep your client up to date.<br>
+  Desktop app and CLI for macOS, Windows and Linux.
+</p>
 
+<p align="center">
+  <a href="https://github.com/milwad-dev/ConfigRelay/releases/latest"><img src="https://img.shields.io/github/v/release/milwad-dev/ConfigRelay?color=087869" alt="Latest stable release"></a>
+  <a href="https://github.com/milwad-dev/ConfigRelay/actions/workflows/desktop.yml"><img src="https://github.com/milwad-dev/ConfigRelay/actions/workflows/desktop.yml/badge.svg?branch=main" alt="Native desktop smoke tests"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/milwad-dev/ConfigRelay?logo=go&amp;logoColor=white" alt="Go version"></a>
+  <a href="https://github.com/milwad-dev/ConfigRelay/stargazers"><img src="https://img.shields.io/github/stars/milwad-dev/ConfigRelay?logo=github&amp;color=087869" alt="GitHub stars"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start"><strong>Download</strong></a> ·
+  <a href="https://milwad-dev.github.io/ConfigRelay/">Interactive demo</a> ·
+  <a href="#command-reference">CLI reference</a> ·
+  <a href="#software-updates">Updates</a> ·
+  <a href="#privacy">Privacy</a>
+</p>
+
+## Demo
+
+Select sources, run a connection check, then copy the fastest passing links into v2rayN or another compatible client.
+
+<p align="center">
+  <a href="https://milwad-dev.github.io/ConfigRelay/">
+    <img src="docs/demo.gif" width="800" alt="ConfigRelay checks six sample links, flags one unsupported link and ranks five passing servers by latency.">
+  </a>
+</p>
+
+**[Try the interactive demo](https://milwad-dev.github.io/ConfigRelay/)** — click **Run check** to simulate a check with sample data. On desktop, change **Rank by** to compare latency and reliability.
+
+Screenshots · [Source selection](website/public/sources.jpg) · [Ranked results](website/public/results.jpg) · [Refresh schedule](website/public/schedule.jpg)
+
+## Features
+
+- **Collect links.** Combine HTTPS subscriptions, public Telegram channels, pasted links and local files. ConfigRelay removes duplicates before checking.
 - **Compare servers.** Sort by latency or use past results to favor reliable connections.
 - **Diagnose failures.** See which checks timed out, failed or used unsupported options.
 - **Keep a client updated.** Schedule checks and [serve a local subscription](#connect-a-desktop-client) that preserves the last successful refresh.
@@ -29,13 +68,6 @@ Download a desktop package for your system. Choose x64 for Intel or AMD processo
 3. Choose **Copy links** to copy all passing links in ranked order, or **Copy** beside one server. In v2rayN, import the links from the clipboard. **Save file** downloads `verified.txt`.
 
 > A passing check confirms connectivity. It cannot establish whether a proxy operator is trustworthy. The desktop app allows unencrypted VLESS by default. To exclude those links, uncheck **Allow unencrypted VLESS** and save your settings.
-
-<details>
-<summary>Preview the desktop results with sample data</summary>
-
-![ConfigRelay desktop check results with sample servers](website/public/results.jpg)
-
-</details>
 
 ### Native Windows and Linux apps
 
