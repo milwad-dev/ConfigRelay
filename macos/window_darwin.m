@@ -143,7 +143,8 @@
     decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
     if (action.navigationType == WKNavigationTypeLinkActivated &&
-        [url.absoluteString isEqualToString:@"https://github.com/milwad-dev/ConfigRelay/releases"])
+        ([url.absoluteString isEqualToString:@"https://github.com/milwad-dev/ConfigRelay/releases"] ||
+         [url.absoluteString isEqualToString:@"https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-macOS.dmg"]))
         [NSWorkspace.sharedWorkspace openURL:url];
     BOOL local = [url.scheme isEqualToString:@"http"] && [url.host isEqualToString:self.startURL.host]
         && [url.port isEqual:self.startURL.port];

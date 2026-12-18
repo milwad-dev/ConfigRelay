@@ -8,7 +8,7 @@ for (const bridge of ["WebKit", "WebView2"]) {
 test(bridge + " tray actions use saved settings and keep secrets out of status", async () => {
   const elements = {};
   const getElementById = id => elements[id] ??= {
-    replaceChildren() { this.rows = []; }, append() {}, setAttribute() {}, querySelectorAll() { return []; },
+    replaceChildren() { this.rows = []; }, append() {}, setAttribute() {}, toggleAttribute() {}, querySelectorAll() { return []; },
     insertRow() {
       const row = { cells: [], insertCell() {
         const cell = { append(value) { this.child = value; } };
@@ -20,10 +20,12 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
     },
     click() { if (!this.disabled) this.onclick(); },
   };
-  const states = [], calls = [], copies = [], files = [], reports = [];
+  const states = [], calls = [], copies = [], files = [], reports = [], downloads = [];
+  let daily;
+  const released = bridge === "WebView2";
   const handler = list => ({ postMessage: value => list.push(value) });
   const window = { webkit: { messageHandlers: {
-    trayState: handler(states), copyText: handler(copies), saveLinks: handler(files), saveReport: handler(reports),
+    downloadUpdate: handler(downloads), trayState: handler(states), copyText: handler(copies), saveLinks: handler(files), saveReport: handler(reports),
   } } };
   if (bridge === "WebView2") {
     const handlers = window.webkit.messageHandlers;
@@ -38,14 +40,18 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   const context = vm.createContext({
     window, document: { getElementById, createElement: () => getElementById(Symbol()) },
     location: { hash: "#test-session" }, history: { replaceState() {} },
-    sessionStorage: { getItem() {}, setItem() {} }, setTimeout() {}, clearTimeout() {},
+    sessionStorage: { getItem() {}, setItem() {} }, setTimeout(fn,ms) {
+      if (ms===86400000) daily=fn;
+      return fn;
+    }, clearTimeout(id) { if (id===daily) daily=undefined; },
     fetch: async path => {
       calls.push(path);
       const data = {
         "/api/sources": ["feed"],
         "/api/defaults": ["FreakConfig", "ZibaNabz", "VmessProtocol", "v2rayngvpn"].map(title =>
           ({ title, address: "https://t.me/" + title, selected: true })),
-        "/api/version": { Current: "dev" },
+        "/api/version": { Current: released ? "v1.0.0" : "dev" },
+        "/api/update/check": { Current:"v1.0.0", Latest:"v1.1.0", Available:true, DownloadURL:"https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-windows-amd64.zip" },
         "/api/settings": { Network: "Home", Smart: true, HistoryDays: 90, TelegramLimit: 50, CacheMinutes: 45, StrictSources: true, Sources: [{ name: "feed", selected: true, minutes: 25 }] },
         "/api/service/status": { Running: false },
         "/api/service/start": { Running: true, Checking: true, URL: address },
@@ -57,6 +63,23 @@ test(bridge + " tray actions use saved settings and keep secrets out of status",
   vm.runInContext(fs.readFileSync("desktop/app.js", "utf8"), context);
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
+  if (released) {
+    assert.equal(elements.updates.textContent, "Update v1.1.0");
+    assert.equal(elements.downloadUpdate.hidden, false);
+    assert.equal(elements.installUpdate.hidden, true);
+    elements.downloadUpdate.onclick({preventDefault() {}});
+    assert.deepEqual(downloads, ["open"]);
+    await daily();
+    assert.equal(calls.filter(path => path === "/api/update/check").length, 2);
+    assert.ok(!calls.includes("/api/update/install"));
+    vm.runInContext("saved.DisableUpdateChecks=true; scheduleUpdateCheck()", context);
+    assert.equal(daily, undefined);
+    vm.runInContext('updateInfo({Current:"v1.0.0",Latest:"v1.1.0",Enabled:true,Available:true})', context);
+    assert.equal(elements.installUpdate.hidden, false);
+  } else {
+    assert.ok(!calls.includes("/api/update/check"));
+    assert.equal(daily, undefined);
+  }
   assert.equal(vm.runInContext("sources.length", context), 1);
   assert.equal(elements.addDefaults.hidden, false);
   assert.equal(vm.runInContext("options().Network", context), "Home");

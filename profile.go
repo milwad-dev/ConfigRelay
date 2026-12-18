@@ -25,6 +25,7 @@ type profile struct {
 	Timeout, Concurrency, Minutes int
 	Auto                          bool
 	AutoUpdate                    bool
+	DisableUpdateChecks           bool
 	Sources                       []savedSource
 	// Snapshot named sources for a service that can run outside the GUI's working directory.
 	Resolved map[string]string `json:",omitempty"`

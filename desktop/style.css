@@ -553,3 +553,13 @@ li {
   nav { flex-wrap: wrap; height: auto; gap: 6px; padding: 12px 0; }
   nav button { font-size: 12px; }
 }
+#downloadUpdate {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px;
+}
+#updates[data-available] {
+  background: var(--green);
+  color: white;
+}

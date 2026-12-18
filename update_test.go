@@ -45,14 +45,25 @@ func TestSignedUpdate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	pkg := "configrelay-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
-	for _, tc := range []string{"check", "install", "tamper", "forged", "replay", "duplicate", "traversal", "older", "prerelease", "dev", "backup failed"} {
+	portable := "configrelay-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+	for _, tc := range []string{"check", "install", "desktop", "wrong flavor", "tamper", "forged", "replay", "duplicate", "traversal", "older", "prerelease", "dev", "backup failed"} {
 		t.Run(tc, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), name)
 			if err := os.WriteFile(path, []byte("original"), 0755); err != nil {
 				t.Fatal(err)
 			}
 			archive := testArchive(t, name, "README.md")
+			pkg := portable
+			if tc == "desktop" || tc == "wrong flavor" {
+				pkg = "ConfigRelay-Desktop-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+				if tc == "desktop" {
+					if runtime.GOOS == "windows" {
+						archive = testArchive(t, "ConfigRelay.exe", "README.md", "Windows-Licenses.txt")
+					} else {
+						archive = testArchive(t, "ConfigRelay", "README.md", "icon.png", "install.sh")
+					}
+				}
+			}
 			tag := "v1.10.0"
 			current := "v1.9.9"
 			switch tc {
@@ -100,17 +111,18 @@ func TestSignedUpdate(t *testing.T) {
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data))}, nil
 			})}
-			u := updater{current, path, pub, client}
+			u := updater{current: current, path: path, key: pub, client: client, desktop: tc == "desktop" || tc == "wrong flavor"}
 			s, err := u.check(t.Context(), tc != "check")
-			good := tc == "install" || tc == "check" || tc == "older"
-			if (err == nil) != good || s.Installed != (tc == "install") {
+			applied := tc == "install" || tc == "desktop"
+			good := applied || tc == "check" || tc == "older"
+			if (err == nil) != good || s.Installed != applied {
 				t.Fatal("unexpected install outcome", err)
 			}
 			if tc == "dev" && calls != 0 || (tc == "older" || tc == "check") && calls != 1 || (tc == "forged" || tc == "replay") && calls != 3 {
 				t.Fatal("unexpected download")
 			}
 			want := "original"
-			if tc == "install" {
+			if applied {
 				want = "updated"
 				if b, err := os.ReadFile(path + ".previous"); err != nil || string(b) != "original" {
 					t.Fatal("missing backup")
@@ -135,6 +147,9 @@ func TestUpdatePolicy(t *testing.T) {
 		}
 	}
 	u := updater{current: "v1.2.3", path: filepath.Join(t.TempDir(), "Test.app", "Contents", "MacOS", "Test"), key: make([]byte, 32)}
+	if u.downloadURL() != releases+"/latest/download/ConfigRelay-macOS.dmg" {
+		t.Fatal("wrong macOS installer")
+	}
 	if u.enabled() {
 		t.Fatal("bundle self-update enabled")
 	}

@@ -3,32 +3,64 @@ const token = location.hash.slice(1) || sessionStorage.getItem("session");
 if (token) sessionStorage.setItem("session", token);
 history.replaceState(null, "", "/");
 const headers = { "X-Session": token };
-let canUpdate = false;
+let canUpdate = false, stableBuild = false, updateTimer, restartRequired = false;
 $("updates").onclick = () => $("updateDialog").showModal();
 $("closeUpdates").onclick = () => $("updateDialog").close();
 $("checkUpdate").onclick = () => checkUpdate(false);
 $("installUpdate").onclick = () => checkUpdate(true);
+$("checkReleases").onchange = () => {
+  if (!$("checkReleases").checked) $("autoUpdate").checked = false;
+};
+$("autoUpdate").onchange = () => {
+  if ($("autoUpdate").checked) $("checkReleases").checked = true;
+};
 function updateInfo(info) {
-  canUpdate = info.Enabled && !info.Installed;
+  stableBuild = /^v\d+\.\d+\.\d+$/.test(info.Current);
+  restartRequired = !!info.Installed;
+  $("checkUpdate").disabled = restartRequired;
+  canUpdate = info.Enabled && !restartRequired;
+  const available = info.Available && !info.Installed;
+  $("checkReleasesLabel").hidden = !stableBuild;
   $("autoUpdateLabel").hidden = !canUpdate;
-  $("installUpdate").hidden = !(canUpdate && info.Available);
+  $("installUpdate").hidden = !(canUpdate && available);
+  $("downloadUpdate").hidden = !(available && info.DownloadURL);
+  if (info.DownloadURL) $("downloadUpdate").href = info.DownloadURL;
+  $("updateHelp").hidden = !available;
+  $("updateHelp").textContent = canUpdate
+    ? "Stop the background service before installing. Restart the app after installation."
+    : info.DownloadURL?.endsWith(".dmg")
+      ? "Download the disk image, quit ConfigRelay, then drag the new app into Applications and choose Replace."
+      : "Download the ZIP, quit ConfigRelay and replace the old files with the extracted update.";
+  $("updates").toggleAttribute("data-available", !!available);
+  $("updates").textContent = info.Installed ? "Restart required" : available ? "Update " + info.Latest : "Updates";
   $("updateState").textContent = info.Installed
     ? "Update installed. Restart ConfigRelay."
     : "Current version " + info.Current + (info.Latest ? " · Latest stable " + info.Latest : "") +
-      (info.Enabled ? "" : ". This build requires a manual download.");
+      (available ? " · Update available" : info.Latest && stableBuild ? " · Up to date" : "");
+  if (info.Installed) clearTimeout(updateTimer);
+}
+function scheduleUpdateCheck() {
+  clearTimeout(updateTimer);
+  if (!stableBuild || restartRequired || saved?.DisableUpdateChecks) return;
+  updateTimer = setTimeout(async () => {
+    await checkUpdate(false, true);
+    scheduleUpdateCheck();
+  }, 24 * 60 * 60 * 1000);
 }
 async function checkUpdate(install, automatic = false) {
+  if ($("checkUpdate").disabled) return;
   $("checkUpdate").disabled = $("installUpdate").disabled = true;
   $("updateState").textContent = install ? "Checking and verifying release…" : "Checking GitHub…";
   try {
     const info = await api(install ? "update/install" : "update/check", "POST");
     updateInfo(info);
-    if (info.Installed && !$("updateDialog").open) $("updateDialog").showModal();
+    if (restartRequired && !$("updateDialog").open) $("updateDialog").showModal();
+    else if (automatic && info.Available) toast("ConfigRelay " + info.Latest + " is available. Open Updates to review.");
   } catch (err) {
     $("updateState").textContent = err.message;
-    if (automatic) toast("Update unavailable. See Updates for details.");
+    if (automatic && install) toast("Automatic update failed. See Updates for details.");
   } finally {
-    $("checkUpdate").disabled = $("installUpdate").disabled = false;
+    $("checkUpdate").disabled = $("installUpdate").disabled = restartRequired;
   }
 }
 const scores = new WeakMap();
@@ -59,10 +91,16 @@ function collectionValid() {
 // individual named handlers. Browser sessions keep their normal controls.
 const webview = window.chrome?.webview;
 const native = webview ? Object.fromEntries(
-  ["trayState", "copyText", "saveLinks", "saveReport", "releases"].map(name => [
+  ["trayState", "copyText", "saveLinks", "saveReport", "releases", "downloadUpdate"].map(name => [
     name, { postMessage: body => webview.postMessage(JSON.stringify({token, name, body})) },
   ]),
 ) : window.webkit?.messageHandlers;
+if (native?.downloadUpdate) {
+  $("downloadUpdate").onclick = event => {
+    event.preventDefault();
+    native.downloadUpdate.postMessage("open");
+  };
+}
 if (native?.releases) {
   $("releases").onclick = event => {
     event.preventDefault();
@@ -204,14 +242,18 @@ async function settingsAction(action) {
       await api("settings", "DELETE");
       changed();
       saved = null;
+      $("autoUpdate").checked = false;
+      $("checkReleases").checked = true;
+      scheduleUpdateCheck();
       $("mode").value = "manual";
       scheduleInfo();
       $("state").textContent = "Manual";
       toast("Saved settings removed. Current sources stay in this window.");
     } else {
-      const state = { ...options(), Sources: sources, Minutes: +$("minutes").value, Auto: $("mode").value === "window", AutoUpdate: $("autoUpdate").checked };
+      const state = { ...options(), Sources: sources, Minutes: +$("minutes").value, Auto: $("mode").value === "window", DisableUpdateChecks: !$("checkReleases").checked, AutoUpdate: $("autoUpdate").checked };
       await api("settings", "PUT", state);
       saved = state;
+      scheduleUpdateCheck();
       auto = state.Auto;
       $("state").textContent = "Manual";
       if ($("mode").value === "background")
@@ -660,6 +702,7 @@ async function init() {
     defaultChannels = channels;
     updateInfo(await api("version"));
     saved = await api("settings").catch(err => { notice(err.message); return null; });
+    $("checkReleases").checked = !saved?.DisableUpdateChecks;
     $("plaintext").checked = saved?.AllowPlaintext ?? true;
     const items = saved?.Sources || [];
     sources = names.map((name) => ({
@@ -693,10 +736,15 @@ async function init() {
     }
     scheduleInfo();
     await pollService();
-    if (canUpdate && saved?.AutoUpdate && !running) {
-      $("state").textContent = "Checking updates";
-      await checkUpdate(true, true);
-      $("state").textContent = "Manual";
+    if (stableBuild && !saved?.DisableUpdateChecks && !restartRequired) {
+      scheduleUpdateCheck();
+      if (canUpdate && saved?.AutoUpdate && !running) {
+        $("state").textContent = "Checking updates";
+        await checkUpdate(true, true);
+        $("state").textContent = "Manual";
+      } else {
+        void checkUpdate(false, true);
+      }
     }
     render();
     scheduleNext(true);

@@ -144,6 +144,7 @@
               </select></label>
               <label id="interval" hidden>Every (minutes)<input id="minutes" type="number" min="1" max="10080" required value="60" /></label>
               <p id="scheduleInfo"></p>
+              <label id="checkReleasesLabel" hidden>Check GitHub on launch and daily<input id="checkReleases" type="checkbox" checked /></label>
               <label id="autoUpdateLabel" hidden>Install signed updates on launch<input id="autoUpdate" type="checkbox" /></label>
               <p class="hint">Saving stores source URLs, pasted links, file contents and check settings on this device in plain text.</p>
               <div class="actions">
@@ -300,11 +301,13 @@
     <dialog id="updateDialog">
       <h2>Software updates</h2>
       <p id="updateState" role="status"></p>
-      <p>Checks contact GitHub. Restart after installation to use the new version.</p>
+      <p>Checks contact GitHub. Change automatic checks in the refresh settings.</p>
+      <p id="updateHelp" hidden></p>
       <p><a id="releases" href="https://github.com/milwad-dev/ConfigRelay/releases" target="_blank" rel="noopener noreferrer">Release notes and downloads</a></p>
       <div class="actions">
         <button id="closeUpdates">Close</button>
         <button id="checkUpdate">Check now</button>
+        <a id="downloadUpdate" target="_blank" rel="noopener noreferrer" hidden>Download update</a>
         <button id="installUpdate" class="primary" hidden>Install update</button>
       </div>
     </dialog>

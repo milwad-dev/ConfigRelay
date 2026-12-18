@@ -80,7 +80,7 @@ for platform in "${platforms[@]}"; do
     if [[ "$platform" != darwin ]]; then
       name="ConfigRelay-Desktop-$platform-$arch.zip"
       executable=ConfigRelay
-      flags="-X main.version=$version"
+      flags="-X main.version=$version -X main.updateFlavor=desktop -X main.updateKey=$key"
       extras=()
       if [[ "$platform" == windows ]]; then
         executable=ConfigRelay.exe

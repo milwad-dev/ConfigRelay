@@ -39,7 +39,7 @@ Download a desktop package for your system. Choose x64 for Intel or AMD processo
 
 ### Native Windows and Linux apps
 
-Choose the **Desktop** ZIP for your system and processor. The desktop builds open an embedded window without a separate browser. Use the portable CLI archives for terminal commands. The native archives require manual upgrades.
+Choose the **Desktop** ZIP for your system and processor. The desktop builds open an embedded window without a separate browser. Use the portable CLI archives for terminal commands. For upgrades, see [Software updates](#software-updates).
 
 | System | Archive | How to start |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Closing the window or pressing **⌘W** keeps ConfigRelay in the menu bar. Click
 
 **Start Saved Service** uses the last saved selection. Save at least one selected source in Manual mode to enable it. Changes in the window only reach the service after saving. **Copy Subscription URL** is available while the service runs. The menu's verified count refers to checks in the window. For scheduled checks with the window hidden, prefer the background service because macOS may throttle WebKit timers.
 
-The app reads optional named sources from `~/Library/Application Support/ConfigRelay/sources.txt`. It shares saved settings with the portable GUI. Native app updates require a manual download. Local and default CI builds are ad hoc signed, so macOS may warn that Apple cannot verify the app.
+The app reads optional named sources from `~/Library/Application Support/ConfigRelay/sources.txt`. It shares saved settings with the portable GUI. When a new version is available, open **Updates → Download update** to get the universal DMG. Local and default CI builds are ad hoc signed, so macOS may warn that Apple cannot verify the app.
 
 ### Portable desktop interface
 
@@ -158,7 +158,17 @@ Examples below use macOS and Linux syntax. In PowerShell, replace `./configrelay
 
 ### Software updates
 
-Open **Updates → Check now** to check GitHub. Supported portable releases can install immediately or at GUI startup. For startup installation, enable **Install signed updates on launch** and save settings. This is off by default. Checks send a versioned user agent to GitHub and never send source lists, tokens or VLESS links. The offline `run` command never checks for updates.
+Stable desktop releases check GitHub at launch and every 24 hours while the app stays open. When a newer stable release is available, the **Updates** button shows its version. Open it to see the current and latest versions, read the release notes or download the package for your system. **Check now** also works on demand.
+
+To turn off scheduled checks, clear **Check GitHub on launch and daily** in the refresh settings and save. This also turns off automatic installation. Development builds skip automatic checks. The headless background service and offline `run` command never check for app updates.
+
+| Build | How to update |
+| --- | --- |
+| Windows or Linux desktop and portable builds with an embedded update key | Choose **Install update** and restart ConfigRelay. To install on future launches, enable **Install signed updates on launch** and save settings. This is off by default. |
+| Native macOS app | Choose **Download update**, open the DMG, quit ConfigRelay with **⌘Q**, then drag the new app into Applications and choose **Replace**. |
+| Releases without an update key | Choose **Download update**, quit the app and replace the old files with the extracted ZIP. |
+
+The CLI checks for updates only when requested. The `update -check` command prints a download URL if a newer version is available.
 
 ```sh
 ./configrelay version
@@ -168,7 +178,7 @@ Open **Updates → Check now** to check GitHub. Supported portable releases can 
 
 Stop the background service before installation. Automatic startup installation is skipped while it runs. The updater accepts only a higher stable `vX.Y.Z` release. It verifies an Ed25519 signature covering the tag and checksums, then checks the SHA-256 digest of the platform ZIP before staging its executable. Restart the GUI after installation. To roll back, exit ConfigRelay, stop its service and restore the sibling `.previous` executable to its original name.
 
-Development builds, native macOS app bundles and binaries without an embedded release key require a manual download. Existing installations must upgrade manually to the first signing-enabled release. GitHub connectivity is required only when checking or installing updates.
+Existing installations without an embedded key need one manual upgrade to a [signing-enabled release](#enable-signed-updates-for-releases). In-app installation replaces only the executable and preserves the desktop or portable edition. Reinstall the full ZIP to update companion files such as the Linux launcher icon.
 
 `run`, `check`, and `refresh` accept `-input -` for stdin and `-output -` for stdout. Diagnostics go to stderr. File exports replace the destination atomically only after success. If processing fails or no links qualify, the previous file stays intact.
 
@@ -320,6 +330,7 @@ Until the first success, the server returns HTTP 503. After that, failed cycles 
 
 ## Privacy
 
+- Desktop update checks contact GitHub with the current app version in the user agent. They send no source lists, tokens or VLESS links. See [Software updates](#software-updates) to disable automatic checks.
 - A passing check cannot establish operator trust. The proxy sees your IP address, VLESS credential, and test destination.
 - Keep source URLs, exported files, and clipboard contents private. The repository ignores the default data files and `.configrelay/`. Protect custom filenames separately.
 - Anyone on the device with the private subscription URL can read the credentials. To rotate the URL, stop the server, move `.configrelay/subscription.url` aside, restart, and update your client.

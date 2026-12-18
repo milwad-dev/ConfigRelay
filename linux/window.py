@@ -183,12 +183,16 @@ def message(_manager, result, name):
         clipboard.store()
     elif name in ("saveLinks", "saveReport"):
         save(value.to_string(), name == "saveReport")
+    elif name == "downloadUpdate":
+        arch = "arm64" if os.uname().machine in ("aarch64", "arm64") else "amd64"
+        Gio.AppInfo.launch_default_for_uri(
+            f"https://github.com/milwad-dev/ConfigRelay/releases/latest/download/ConfigRelay-Desktop-linux-{arch}.zip", None)
     elif name == "releases":
         Gio.AppInfo.launch_default_for_uri("https://github.com/milwad-dev/ConfigRelay/releases", None)
 
 
 manager = view.get_user_content_manager()
-for channel in ("trayState", "copyText", "saveLinks", "saveReport", "releases"):
+for channel in ("trayState", "copyText", "saveLinks", "saveReport", "releases", "downloadUpdate"):
     manager.connect("script-message-received::" + channel, message, channel)
     manager.register_script_message_handler(channel)
 window.show_all()

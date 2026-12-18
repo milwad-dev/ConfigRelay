@@ -243,6 +243,8 @@ func (w *relayWindow) receive(token, msg string) {
 		if json.Unmarshal(m.Body, &state) == nil {
 			w.state = state
 		}
+	case "downloadUpdate":
+		win.ShellExecute(w.hwnd, wide("open"), wide(localUpdater().downloadURL()), nil, nil, win.SW_SHOWNORMAL)
 	case "releases":
 		win.ShellExecute(w.hwnd, wide("open"), wide(releases), nil, nil, win.SW_SHOWNORMAL)
 	case "copyText", "saveLinks", "saveReport":

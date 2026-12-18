@@ -26,6 +26,7 @@ import (
 // Set only by the release build. Development builds cannot replace themselves.
 var version = "dev"
 var updateKey string
+var updateFlavor string // "desktop" for native Windows and Linux release archives
 var updating atomic.Bool
 var installed atomic.Bool
 
@@ -52,11 +53,12 @@ func newer(tag, current string) bool {
 
 type updater struct {
 	current, path string
+	desktop       bool
 	key           ed25519.PublicKey
 	client        *http.Client
 }
 type updateStatus struct {
-	Current, Latest               string
+	Current, Latest, DownloadURL  string
 	Enabled, Available, Installed bool
 }
 
@@ -69,7 +71,7 @@ func localUpdater() updater {
 	if err != nil {
 		key = nil
 	}
-	return updater{version, path, key, &http.Client{CheckRedirect: releaseRedirect}}
+	return updater{current: version, path: path, desktop: updateFlavor == "desktop", key: key, client: &http.Client{CheckRedirect: releaseRedirect}}
 }
 
 func releaseRedirect(r *http.Request, via []*http.Request) error {
@@ -83,8 +85,27 @@ func releaseRedirect(r *http.Request, via []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
+func (u updater) macBundle() bool {
+	return strings.Contains(strings.ToLower(filepath.ToSlash(u.path)), ".app/contents/")
+}
+
+func (u updater) packageName() string {
+	if u.macBundle() {
+		return "ConfigRelay-macOS.dmg"
+	}
+	prefix := "configrelay-"
+	if u.desktop {
+		prefix = "ConfigRelay-Desktop-"
+	}
+	return prefix + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+}
+
+func (u updater) downloadURL() string {
+	return releases + "/latest/download/" + u.packageName()
+}
+
 func (u updater) enabled() bool {
-	return stable.MatchString(u.current) && len(u.key) == ed25519.PublicKeySize && filepath.IsAbs(u.path) && !strings.Contains(strings.ToLower(filepath.ToSlash(u.path)), ".app/contents/")
+	return stable.MatchString(u.current) && len(u.key) == ed25519.PublicKeySize && filepath.IsAbs(u.path) && !u.macBundle()
 }
 
 func (u updater) get(ctx context.Context, address string, limit int64) ([]byte, error) {
@@ -114,7 +135,7 @@ func (u updater) get(ctx context.Context, address string, limit int64) ([]byte, 
 func (u updater) check(ctx context.Context, apply bool) (updateStatus, error) {
 	state := updateStatus{Current: u.current, Enabled: u.enabled()}
 	if apply && !state.Enabled {
-		return state, errors.New("automatic installation requires a signed portable release")
+		return state, errors.New("automatic installation requires a supported build with a release signing key")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -133,11 +154,14 @@ func (u updater) check(ctx context.Context, apply bool) (updateStatus, error) {
 	}
 	state.Latest = release.Tag
 	state.Available = newer(release.Tag, u.current)
+	if state.Available {
+		state.DownloadURL = u.downloadURL()
+	}
 	if !apply || !state.Available {
 		return state, nil
 	}
 	base := releases + "/download/" + release.Tag + "/"
-	name := "configrelay-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+	name := u.packageName()
 	sums, err := u.get(ctx, base+"SHA256SUMS", 16384)
 	if err != nil {
 		return state, err
@@ -173,7 +197,7 @@ func (u updater) check(ctx context.Context, apply bool) (updateStatus, error) {
 	if ctx.Err() != nil {
 		return state, ctx.Err()
 	}
-	if err := installArchive(u.path, archive); err != nil {
+	if err := installArchive(u.path, archive, u.desktop); err != nil {
 		return state, err
 	}
 	state.Installed = true
@@ -181,19 +205,30 @@ func (u updater) check(ctx context.Context, apply bool) (updateStatus, error) {
 }
 
 // Only copy the expected regular file. Never extract paths supplied by the ZIP.
-func installArchive(path string, data []byte) error {
+func installArchive(path string, data []byte, desktop bool) error {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil || len(z.File) > 2 {
+	if err != nil || len(z.File) > 4 {
 		return errors.New("invalid update archive")
 	}
 	name := "configrelay"
+	extras := map[string]bool{"README.md": true}
+	if desktop {
+		name = "ConfigRelay"
+		if runtime.GOOS == "windows" {
+			extras["Windows-Licenses.txt"] = true
+		} else {
+			extras["icon.png"] = true
+			extras["install.sh"] = true
+		}
+	}
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	var binary *zip.File
 	const limit = 128 << 20
 	for _, entry := range z.File {
-		if entry.Name == "README.md" {
+		if extras[entry.Name] && entry.Mode().IsRegular() {
+			delete(extras, entry.Name)
 			continue
 		}
 		if entry.Name != name || binary != nil || !entry.Mode().IsRegular() || entry.UncompressedSize64 == 0 || entry.UncompressedSize64 > limit {
@@ -287,6 +322,9 @@ func updateCommand(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "Current %s · Latest %s\n", s.Current, s.Latest)
+	if s.Available && !s.Installed {
+		fmt.Fprintln(os.Stderr, "Update available:", s.DownloadURL)
+	}
 	if s.Installed {
 		fmt.Fprintln(os.Stderr, "Update installed. Restart ConfigRelay.")
 	}
